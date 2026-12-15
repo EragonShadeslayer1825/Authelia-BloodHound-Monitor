@@ -17,3 +17,6 @@ lab/**/.env
 .DS_Store
 Thumbs.db
 .vscode/
+
+# throaway sec
+lab/authelia/config/
