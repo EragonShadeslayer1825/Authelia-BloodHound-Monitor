@@ -1,0 +1,37 @@
+{
+  "graph": {
+    "nodes": [
+      { "id": "authelia:lab:user:alice", "kinds": ["Authelia_User"],
+        "properties": { "name": "alice", "displayname": "Alice Admin", "email": "alice@lab.local", "disabled": false, "source": "authelia", "instance": "lab" } },
+      { "id": "authelia:lab:user:bob", "kinds": ["Authelia_User"],
+        "properties": { "name": "bob", "displayname": "Bob Developer", "email": "bob@lab.local", "disabled": false, "source": "authelia", "instance": "lab" } },
+      { "id": "authelia:lab:group:admins", "kinds": ["Authelia_Group"],
+        "properties": { "name": "admins", "source": "authelia", "instance": "lab" } },
+      { "id": "authelia:lab:group:dev", "kinds": ["Authelia_Group"],
+        "properties": { "name": "dev", "source": "authelia", "instance": "lab" } },
+      { "id": "authelia:lab:app:app1.lab.local", "kinds": ["Authelia_Application"],
+        "properties": { "name": "app1.lab.local", "source": "authelia", "instance": "lab" } },
+      { "id": "authelia:lab:app:admin.lab.local", "kinds": ["Authelia_Application"],
+        "properties": { "name": "admin.lab.local", "source": "authelia", "instance": "lab" } }
+    ],
+    "edges": [
+      { "kind": "Authelia_MemberOf",
+        "start": { "value": "authelia:lab:user:alice", "match_by": "id" },
+        "end": { "value": "authelia:lab:group:admins", "match_by": "id" } },
+      { "kind": "Authelia_MemberOf",
+        "start": { "value": "authelia:lab:user:alice", "match_by": "id" },
+        "end": { "value": "authelia:lab:group:dev", "match_by": "id" } },
+      { "kind": "Authelia_MemberOf",
+        "start": { "value": "authelia:lab:user:bob", "match_by": "id" },
+        "end": { "value": "authelia:lab:group:dev", "match_by": "id" } },
+      { "kind": "Authelia_CanAccess",
+        "start": { "value": "authelia:lab:group:dev", "match_by": "id" },
+        "end": { "value": "authelia:lab:app:app1.lab.local", "match_by": "id" },
+        "properties": { "policy": "one_factor" } },
+      { "kind": "Authelia_CanAccess",
+        "start": { "value": "authelia:lab:group:admins", "match_by": "id" },
+        "end": { "value": "authelia:lab:app:admin.lab.local", "match_by": "id" },
+        "properties": { "policy": "two_factor" } }
+    ]
+  }
+}
