@@ -1,0 +1,1 @@
+NTP check disabled as Lab VM clock couldn't sync time. Keep check on in production.
