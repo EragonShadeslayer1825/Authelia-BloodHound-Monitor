@@ -1,0 +1,14 @@
+access_control:
+  default_policy: deny
+  rules:
+    - domain: public.lab.local
+      policy: bypass
+    - domain: app1.lab.local
+      policy: one_factor
+      subject: "group:dev"
+    - domain: app2.lab.local
+      policy: one_factor
+      subject: "group:dev"
+    - domain: admin.lab.local
+      policy: two_factor
+      subject: "group:admins"

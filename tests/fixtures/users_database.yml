@@ -1,0 +1,19 @@
+users:
+  alice:
+    disabled: false
+    displayname: "Alice Admin"
+    password: "FAKE_HASH_DO_NOT_USE"
+    email: alice@lab.local
+    groups: [admins, dev]
+  bob:
+    disabled: false
+    displayname: "Bob Developer"
+    password: "FAKE_HASH_DO_NOT_USE"
+    email: bob@lab.local
+    groups: [dev]
+  carol:
+    disabled: true
+    displayname: "Carol Disabled"
+    password: "FAKE_HASH_DO_NOT_USE"
+    email: carol@lab.local
+    groups: [dev]
