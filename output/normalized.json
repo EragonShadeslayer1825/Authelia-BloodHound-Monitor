@@ -1,0 +1,147 @@
+{
+  "access_rules": [
+    {
+      "domain_regex": [],
+      "domains": [
+        "public.lab.local"
+      ],
+      "index": 0,
+      "methods": [],
+      "networks": [],
+      "policy": "bypass",
+      "query": [],
+      "resources": [],
+      "subjects": []
+    },
+    {
+      "domain_regex": [],
+      "domains": [
+        "app1.lab.local"
+      ],
+      "index": 1,
+      "methods": [],
+      "networks": [],
+      "policy": "one_factor",
+      "query": [],
+      "resources": [],
+      "subjects": [
+        [
+          "group:dev"
+        ]
+      ]
+    },
+    {
+      "domain_regex": [],
+      "domains": [
+        "app2.lab.local"
+      ],
+      "index": 2,
+      "methods": [],
+      "networks": [],
+      "policy": "one_factor",
+      "query": [],
+      "resources": [],
+      "subjects": [
+        [
+          "group:dev"
+        ]
+      ]
+    },
+    {
+      "domain_regex": [],
+      "domains": [
+        "admin.lab.local"
+      ],
+      "index": 3,
+      "methods": [],
+      "networks": [],
+      "policy": "two_factor",
+      "query": [],
+      "resources": [],
+      "subjects": [
+        [
+          "group:admins"
+        ]
+      ]
+    }
+  ],
+  "applications": [
+    {
+      "domain": "admin.lab.local"
+    },
+    {
+      "domain": "app1.lab.local"
+    },
+    {
+      "domain": "app2.lab.local"
+    },
+    {
+      "domain": "public.lab.local"
+    }
+  ],
+  "default_policy": "deny",
+  "groups": [
+    {
+      "name": "admins"
+    },
+    {
+      "name": "dev"
+    }
+  ],
+  "instance_id": "authelia-lab",
+  "metadata": {
+    "collected_at": "2026-12-17T14:30:45.836656+00:00",
+    "source": "authelia",
+    "source_version": null
+  },
+  "oidc_clients": [],
+  "policies": [
+    {
+      "level": "bypass",
+      "name": "rule_0"
+    },
+    {
+      "level": "one_factor",
+      "name": "rule_1"
+    },
+    {
+      "level": "one_factor",
+      "name": "rule_2"
+    },
+    {
+      "level": "two_factor",
+      "name": "rule_3"
+    }
+  ],
+  "schema_version": "1.0",
+  "users": [
+    {
+      "disabled": false,
+      "display_name": "Alice Admin",
+      "email": "alice@lab.local",
+      "groups": [
+        "admins",
+        "dev"
+      ],
+      "username": "alice"
+    },
+    {
+      "disabled": false,
+      "display_name": "Bob Developer",
+      "email": "bob@lab.local",
+      "groups": [
+        "dev"
+      ],
+      "username": "bob"
+    },
+    {
+      "disabled": true,
+      "display_name": "Carol Disabled",
+      "email": "carol@lab.local",
+      "groups": [
+        "dev"
+      ],
+      "username": "carol"
+    }
+  ]
+}
