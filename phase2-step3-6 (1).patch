@@ -1,0 +1,334 @@
+diff --git a/app/collectors/authelia_file_collector.py b/app/collectors/authelia_file_collector.py
+index 7793e5d..cdab749 100644
+--- a/app/collectors/authelia_file_collector.py
++++ b/app/collectors/authelia_file_collector.py
+@@ -29,12 +29,46 @@ VALID_POLICIES = {"bypass", "one_factor", "two_factor", "deny"}
+ # YAML LOADING
+ # ---------------------------------------------------------
+ 
+-def _load_yaml(path: str | Path) -> dict[str, Any]:
++MAX_YAML_BYTES = 5 * 1024 * 1024  # refuse oversized config files
++
++
++def _resolve_safe(path: str | Path, allowed_root: str | Path | None) -> Path:
++    """Resolve symlinks and ensure the file lives under allowed_root.
++
++    Policy: symlinks are followed, but only if the final target is
++    still inside allowed_root. With allowed_root=None no boundary
++    is enforced (trusted/local use only).
++    """
++    resolved = Path(path).resolve()
++
++    if allowed_root is not None:
++        root = Path(allowed_root).resolve()
++        if not resolved.is_relative_to(root):
++            raise ValueError(
++                f"Path {Path(path).name!r} is outside the allowed "
++                "configuration directory"
++            )
++
++    return resolved
++
++
++def _load_yaml(
++    path: str | Path,
++    allowed_root: str | Path | None = None,
++) -> dict[str, Any]:
++    resolved = _resolve_safe(path, allowed_root)
++
+     try:
++        if not resolved.is_file():
++            raise ValueError(f"{path} is not a regular file")
++
++        if resolved.stat().st_size > MAX_YAML_BYTES:
++            raise ValueError(f"{path} exceeds {MAX_YAML_BYTES} bytes")
++
+         data = yaml.safe_load(
+-            Path(path).read_text(encoding="utf-8")
++            resolved.read_text(encoding="utf-8")
+         ) or {}
+-    except (OSError, yaml.YAMLError) as exc:
++    except (OSError, yaml.YAMLError, UnicodeDecodeError) as exc:
+         raise ValueError(f"Unable to read valid YAML from {path}") from exc
+ 
+     if not isinstance(data, dict):
+@@ -136,10 +170,13 @@ def _validate_boolean(value: Any, field_name: str) -> bool:
+ # USER COLLECTION
+ # ---------------------------------------------------------
+ 
+-def load_users(path: str | Path) -> list[User]:
++def load_users(
++    path: str | Path,
++    allowed_root: str | Path | None = None,
++) -> list[User]:
+     """Read users_database.yml without retaining password hashes."""
+ 
+-    data = _load_yaml(path)
++    data = _load_yaml(path, allowed_root)
+ 
+     raw_users = data.get("users") or {}
+ 
+@@ -190,10 +227,11 @@ def load_users(path: str | Path) -> list[User]:
+ 
+ def load_access_rules(
+     path: str | Path,
++    allowed_root: str | Path | None = None,
+ ) -> tuple[str, list[AccessRule]]:
+     """Read access_control and preserve original rule order."""
+ 
+-    data = _load_yaml(path)
++    data = _load_yaml(path, allowed_root)
+ 
+     access_control = data.get("access_control") or {}
+ 
+@@ -290,10 +328,13 @@ def load_access_rules(
+ # OIDC CLIENT COLLECTION
+ # ---------------------------------------------------------
+ 
+-def load_oidc_clients(path: str | Path) -> list[OIDCClient]:
++def load_oidc_clients(
++    path: str | Path,
++    allowed_root: str | Path | None = None,
++) -> list[OIDCClient]:
+     """Read configured OIDC clients without retaining client secrets."""
+ 
+-    data = _load_yaml(path)
++    data = _load_yaml(path, allowed_root)
+ 
+     identity_providers = data.get("identity_providers") or {}
+ 
+@@ -351,17 +392,19 @@ def collect_authelia_data(
+     configuration_path: str | Path,
+     users_database_path: str | Path,
+     instance_id: str = "authelia",
++    allowed_root: str | Path | None = None,
++    source_version: str | None = None,
+ ) -> AutheliaData:
+     """Collect Authelia files into the canonical data model."""
+ 
+-    users = load_users(users_database_path)
++    users = load_users(users_database_path, allowed_root)
+ 
+     default_policy, rules = load_access_rules(
+-        configuration_path
++        configuration_path, allowed_root
+     )
+ 
+     oidc_clients = load_oidc_clients(
+-        configuration_path
++        configuration_path, allowed_root
+     )
+ 
+     # Collect groups from users and access-rule references.
+@@ -413,6 +456,8 @@ def collect_authelia_data(
+         oidc_clients=oidc_clients,
+     )
+ 
++    result.metadata.source_version = source_version
++
+     result.validate()
+ 
+     return result
+diff --git a/app/export_normalized.py b/app/export_normalized.py
+index dc53842..2cc9eec 100644
+--- a/app/export_normalized.py
++++ b/app/export_normalized.py
+@@ -1,5 +1,15 @@
+-"""Export collected Authelia data into normalized JSON."""
++"""Export collected Authelia data into normalized JSON.
+ 
++Example (real lab files):
++    python -m app.export_normalized \
++        --config lab/authelia/config/configuration.yml \
++        --users-database lab/authelia/config/users_database.yml \
++        --instance-id authelia-lab --source-version 4.39.28 \
++        --output output/normalized.json
++"""
++
++import argparse
++import sys
+ from pathlib import Path
+ 
+ from app.collectors.authelia_file_collector import (
+@@ -7,41 +17,62 @@ from app.collectors.authelia_file_collector import (
+     write_normalized_json,
+ )
+ 
+-# Project root directory
+ BASE_DIR = Path(__file__).resolve().parent.parent
+ 
+-# Input files
+-CONFIG_PATH = BASE_DIR / "tests" / "fixtures" / "configuration.yml"
+-USERS_PATH = BASE_DIR / "tests" / "fixtures" / "users_database.yml"
+-
+-# Output file
+-OUTPUT_PATH = BASE_DIR / "output" / "normalized.json"
++# Development-only defaults (synthetic fixtures).
++DEFAULT_CONFIG = BASE_DIR / "tests" / "fixtures" / "configuration.yml"
++DEFAULT_USERS = BASE_DIR / "tests" / "fixtures" / "users_database.yml"
++DEFAULT_OUTPUT = BASE_DIR / "output" / "normalized.json"
+ 
+ 
+-def main():
+-    print("Starting Authelia data collection...")
+-
+-    # Collect data into the canonical model
+-    data = collect_authelia_data(
+-        configuration_path=CONFIG_PATH,
+-        users_database_path=USERS_PATH,
+-        instance_id="authelia-lab",
++def build_parser() -> argparse.ArgumentParser:
++    p = argparse.ArgumentParser(
++        prog="python -m app.export_normalized",
++        description="Collect Authelia file config into normalized JSON.",
+     )
++    p.add_argument("--config", type=Path, default=DEFAULT_CONFIG,
++                   help="Authelia configuration.yml (default: test fixture)")
++    p.add_argument("--users-database", type=Path, default=DEFAULT_USERS,
++                   help="Authelia users_database.yml (default: test fixture)")
++    p.add_argument("--instance-id", default="authelia-lab",
++                   help="Stable instance identifier (default: authelia-lab)")
++    p.add_argument("--output", type=Path, default=DEFAULT_OUTPUT,
++                   help="Output JSON path (default: output/normalized.json)")
++    p.add_argument("--allowed-root", type=Path, default=None,
++                   help="Both input files must resolve inside this directory "
++                        "(default: directory containing --config)")
++    p.add_argument("--source-version", default=None,
++                   help="Authelia version, e.g. 4.39.28 (caller-supplied; "
++                        "files do not contain it). Default: null")
++    return p
++
+ 
+-    # Create output directory if it doesn't exist
+-    OUTPUT_PATH.parent.mkdir(parents=True, exist_ok=True)
++def main(argv: list[str] | None = None) -> int:
++    args = build_parser().parse_args(argv)
++    allowed_root = args.allowed_root or args.config.resolve().parent
+ 
+-    # Export normalized JSON
+-    write_normalized_json(data, OUTPUT_PATH)
++    try:
++        data = collect_authelia_data(
++            configuration_path=args.config,
++            users_database_path=args.users_database,
++            instance_id=args.instance_id,
++            allowed_root=allowed_root,
++            source_version=args.source_version,
++        )
++        write_normalized_json(data, args.output)
++    except (ValueError, OSError) as exc:
++        print(f"Collection failed: {exc}", file=sys.stderr)
++        return 1
+ 
+-    print("\nCollection successful!")
++    print("Collection successful!")
+     print(f"Users: {len(data.users)}")
+     print(f"Groups: {len(data.groups)}")
+     print(f"Applications: {len(data.applications)}")
+     print(f"Access Rules: {len(data.access_rules)}")
+     print(f"OIDC Clients: {len(data.oidc_clients)}")
+-    print(f"\nNormalized JSON saved to: {OUTPUT_PATH}")
++    print(f"Normalized JSON saved to: {args.output}")
++    return 0
+ 
+ 
+ if __name__ == "__main__":
+-    main()
+\ No newline at end of file
++    sys.exit(main())
+diff --git a/tests/unit/test_cli_and_paths.py b/tests/unit/test_cli_and_paths.py
+new file mode 100644
+index 0000000..e1fc7d0
+--- /dev/null
++++ b/tests/unit/test_cli_and_paths.py
+@@ -0,0 +1,90 @@
++import json
++import pytest
++
++from app.collectors.authelia_file_collector import (
++    MAX_YAML_BYTES, collect_authelia_data, load_users,
++)
++from app.export_normalized import main
++
++CFG = "access_control:\n  default_policy: deny\n  rules:\n    - domain: a.lab\n      policy: bypass\n"
++USERS = "users:\n  u1:\n    displayname: U\n    email: u@x\n    password: 'FAKEHASH123'\n    groups: [g1]\n"
++
++
++def _setup(tmp_path):
++    (tmp_path / "configuration.yml").write_text(CFG)
++    (tmp_path / "users_database.yml").write_text(USERS)
++    return tmp_path / "configuration.yml", tmp_path / "users_database.yml"
++
++
++def test_help_exits_without_collecting(tmp_path, capsys, monkeypatch):
++    monkeypatch.chdir(tmp_path)
++    with pytest.raises(SystemExit) as e:
++        main(["--help"])
++    assert e.value.code == 0
++    assert "--users-database" in capsys.readouterr().out
++    assert not (tmp_path / "output").exists()
++
++
++def test_cli_explicit_paths_and_version(tmp_path):
++    cfg, users = _setup(tmp_path)
++    out = tmp_path / "o" / "n.json"
++    rc = main(["--config", str(cfg), "--users-database", str(users),
++               "--instance-id", "t", "--source-version", "4.39.28",
++               "--output", str(out)])
++    assert rc == 0
++    d = json.loads(out.read_text())
++    assert d["instance_id"] == "t"
++    assert d["metadata"]["source_version"] == "4.39.28"
++    assert "FAKEHASH123" not in out.read_text()
++
++
++def test_cli_failure_returns_nonzero(tmp_path, capsys):
++    rc = main(["--config", str(tmp_path / "nope.yml"), "--output", str(tmp_path / "o.json")])
++    assert rc == 1
++    assert "Collection failed" in capsys.readouterr().err
++
++
++def test_traversal_outside_root_rejected(tmp_path):
++    root = tmp_path / "root"; root.mkdir()
++    cfg, users = _setup(tmp_path)  # files live in tmp_path, not root
++    with pytest.raises(ValueError, match="outside"):
++        collect_authelia_data(cfg, users, allowed_root=root)
++
++
++def test_dotdot_traversal_rejected(tmp_path):
++    root = tmp_path / "root"; root.mkdir()
++    _setup(tmp_path)
++    with pytest.raises(ValueError, match="outside"):
++        load_users(root / ".." / "users_database.yml", allowed_root=root)
++
++
++def test_symlink_escape_rejected(tmp_path):
++    root = tmp_path / "root"; root.mkdir()
++    _, users = _setup(tmp_path)
++    link = root / "users_database.yml"
++    try:
++        link.symlink_to(users)
++    except (OSError, NotImplementedError):
++        pytest.skip("symlinks not permitted on this system")
++    with pytest.raises(ValueError, match="outside"):
++        load_users(link, allowed_root=root)
++
++
++def test_directory_not_file_rejected(tmp_path):
++    with pytest.raises(ValueError):
++        load_users(tmp_path)
++
++
++def test_oversized_file_rejected(tmp_path):
++    big = tmp_path / "users_database.yml"
++    big.write_text("users: {}\n" + "#" * (MAX_YAML_BYTES + 1))
++    with pytest.raises(ValueError, match="exceeds"):
++        load_users(big)
++
++
++def test_output_deterministic_except_timestamp(tmp_path):
++    cfg, users = _setup(tmp_path)
++    a = collect_authelia_data(cfg, users, "t").to_dict()
++    b = collect_authelia_data(cfg, users, "t").to_dict()
++    a["metadata"].pop("collected_at"); b["metadata"].pop("collected_at")
++    assert json.dumps(a, sort_keys=True) == json.dumps(b, sort_keys=True)

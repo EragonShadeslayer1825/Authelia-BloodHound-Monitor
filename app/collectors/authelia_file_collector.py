@@ -29,12 +29,46 @@ VALID_POLICIES = {"bypass", "one_factor", "two_factor", "deny"}
 # YAML LOADING
 # ---------------------------------------------------------
 
-def _load_yaml(path: str | Path) -> dict[str, Any]:
+MAX_YAML_BYTES = 5 * 1024 * 1024  # refuse oversized config files
+
+
+def _resolve_safe(path: str | Path, allowed_root: str | Path | None) -> Path:
+    """Resolve symlinks and ensure the file lives under allowed_root.
+
+    Policy: symlinks are followed, but only if the final target is
+    still inside allowed_root. With allowed_root=None no boundary
+    is enforced (trusted/local use only).
+    """
+    resolved = Path(path).resolve()
+
+    if allowed_root is not None:
+        root = Path(allowed_root).resolve()
+        if not resolved.is_relative_to(root):
+            raise ValueError(
+                f"Path {Path(path).name!r} is outside the allowed "
+                "configuration directory"
+            )
+
+    return resolved
+
+
+def _load_yaml(
+    path: str | Path,
+    allowed_root: str | Path | None = None,
+) -> dict[str, Any]:
+    resolved = _resolve_safe(path, allowed_root)
+
     try:
+        if not resolved.is_file():
+            raise ValueError(f"{path} is not a regular file")
+
+        if resolved.stat().st_size > MAX_YAML_BYTES:
+            raise ValueError(f"{path} exceeds {MAX_YAML_BYTES} bytes")
+
         data = yaml.safe_load(
-            Path(path).read_text(encoding="utf-8")
+            resolved.read_text(encoding="utf-8")
         ) or {}
-    except (OSError, yaml.YAMLError) as exc:
+    except (OSError, yaml.YAMLError, UnicodeDecodeError) as exc:
         raise ValueError(f"Unable to read valid YAML from {path}") from exc
 
     if not isinstance(data, dict):
@@ -136,10 +170,13 @@ def _validate_boolean(value: Any, field_name: str) -> bool:
 # USER COLLECTION
 # ---------------------------------------------------------
 
-def load_users(path: str | Path) -> list[User]:
+def load_users(
+    path: str | Path,
+    allowed_root: str | Path | None = None,
+) -> list[User]:
     """Read users_database.yml without retaining password hashes."""
 
-    data = _load_yaml(path)
+    data = _load_yaml(path, allowed_root)
 
     raw_users = data.get("users") or {}
 
@@ -190,10 +227,11 @@ def load_users(path: str | Path) -> list[User]:
 
 def load_access_rules(
     path: str | Path,
+    allowed_root: str | Path | None = None,
 ) -> tuple[str, list[AccessRule]]:
     """Read access_control and preserve original rule order."""
 
-    data = _load_yaml(path)
+    data = _load_yaml(path, allowed_root)
 
     access_control = data.get("access_control") or {}
 
@@ -290,10 +328,13 @@ def load_access_rules(
 # OIDC CLIENT COLLECTION
 # ---------------------------------------------------------
 
-def load_oidc_clients(path: str | Path) -> list[OIDCClient]:
+def load_oidc_clients(
+    path: str | Path,
+    allowed_root: str | Path | None = None,
+) -> list[OIDCClient]:
     """Read configured OIDC clients without retaining client secrets."""
 
-    data = _load_yaml(path)
+    data = _load_yaml(path, allowed_root)
 
     identity_providers = data.get("identity_providers") or {}
 
@@ -351,17 +392,19 @@ def collect_authelia_data(
     configuration_path: str | Path,
     users_database_path: str | Path,
     instance_id: str = "authelia",
+    allowed_root: str | Path | None = None,
+    source_version: str | None = None,
 ) -> AutheliaData:
     """Collect Authelia files into the canonical data model."""
 
-    users = load_users(users_database_path)
+    users = load_users(users_database_path, allowed_root)
 
     default_policy, rules = load_access_rules(
-        configuration_path
+        configuration_path, allowed_root
     )
 
     oidc_clients = load_oidc_clients(
-        configuration_path
+        configuration_path, allowed_root
     )
 
     # Collect groups from users and access-rule references.
@@ -405,13 +448,15 @@ def collect_authelia_data(
             for name in sorted(group_names)
         ],
         applications=[
-            Application(domain=domain)
+            Application(domain=domain, is_wildcard="*" in domain)
             for domain in sorted(domains)
         ],
         access_rules=rules,
         policies=policies,
         oidc_clients=oidc_clients,
     )
+
+    result.metadata.source_version = source_version
 
     result.validate()
 

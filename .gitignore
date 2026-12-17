@@ -20,3 +20,5 @@ Thumbs.db
 
 # throaway sec
 lab/authelia/config/
+
+output/normalized-real.json

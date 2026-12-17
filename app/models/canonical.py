@@ -37,9 +37,15 @@ class Group:
 
 @dataclass
 class Application:
-    """An application identified by a configured domain."""
+    """An application identified by a configured domain.
+
+    is_wildcard is True when the literal domain contains '*'
+    (e.g. '*.lab.local'). Such an entry is a pattern covering many
+    hosts, not a single verified application.
+    """
 
     domain: str
+    is_wildcard: bool = False
 
 
 @dataclass

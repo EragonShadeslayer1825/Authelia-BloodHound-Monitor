@@ -1,0 +1,334 @@
+{
+  "graph": {
+    "nodes": [
+      {
+        "id": "authelia:authelia-lab:user:alice",
+        "kinds": [
+          "Authelia_User"
+        ],
+        "properties": {
+          "name": "alice",
+          "source": "authelia",
+          "instance": "authelia-lab",
+          "collected_at": "2026-12-17T14:47:24.545474+00:00",
+          "displayname": "Alice Admin",
+          "email": "alice@lab.local",
+          "disabled": false
+        }
+      },
+      {
+        "id": "authelia:authelia-lab:user:bob",
+        "kinds": [
+          "Authelia_User"
+        ],
+        "properties": {
+          "name": "bob",
+          "source": "authelia",
+          "instance": "authelia-lab",
+          "collected_at": "2026-12-17T14:47:24.545474+00:00",
+          "displayname": "Bob Developer",
+          "email": "bob@lab.local",
+          "disabled": false
+        }
+      },
+      {
+        "id": "authelia:authelia-lab:user:carol",
+        "kinds": [
+          "Authelia_User"
+        ],
+        "properties": {
+          "name": "carol",
+          "source": "authelia",
+          "instance": "authelia-lab",
+          "collected_at": "2026-12-17T14:47:24.545474+00:00",
+          "displayname": "Carol Disabled",
+          "email": "carol@lab.local",
+          "disabled": true
+        }
+      },
+      {
+        "id": "authelia:authelia-lab:group:admins",
+        "kinds": [
+          "Authelia_Group"
+        ],
+        "properties": {
+          "name": "admins",
+          "source": "authelia",
+          "instance": "authelia-lab",
+          "collected_at": "2026-12-17T14:47:24.545474+00:00"
+        }
+      },
+      {
+        "id": "authelia:authelia-lab:group:dev",
+        "kinds": [
+          "Authelia_Group"
+        ],
+        "properties": {
+          "name": "dev",
+          "source": "authelia",
+          "instance": "authelia-lab",
+          "collected_at": "2026-12-17T14:47:24.545474+00:00"
+        }
+      },
+      {
+        "id": "authelia:authelia-lab:app:admin.lab.local",
+        "kinds": [
+          "Authelia_Application"
+        ],
+        "properties": {
+          "name": "admin.lab.local",
+          "source": "authelia",
+          "instance": "authelia-lab",
+          "collected_at": "2026-12-17T14:47:24.545474+00:00",
+          "is_wildcard": false
+        }
+      },
+      {
+        "id": "authelia:authelia-lab:app:app1.lab.local",
+        "kinds": [
+          "Authelia_Application"
+        ],
+        "properties": {
+          "name": "app1.lab.local",
+          "source": "authelia",
+          "instance": "authelia-lab",
+          "collected_at": "2026-12-17T14:47:24.545474+00:00",
+          "is_wildcard": false
+        }
+      },
+      {
+        "id": "authelia:authelia-lab:app:app2.lab.local",
+        "kinds": [
+          "Authelia_Application"
+        ],
+        "properties": {
+          "name": "app2.lab.local",
+          "source": "authelia",
+          "instance": "authelia-lab",
+          "collected_at": "2026-12-17T14:47:24.545474+00:00",
+          "is_wildcard": false
+        }
+      },
+      {
+        "id": "authelia:authelia-lab:app:public.lab.local",
+        "kinds": [
+          "Authelia_Application"
+        ],
+        "properties": {
+          "name": "public.lab.local",
+          "source": "authelia",
+          "instance": "authelia-lab",
+          "collected_at": "2026-12-17T14:47:24.545474+00:00",
+          "is_wildcard": false
+        }
+      },
+      {
+        "id": "authelia:authelia-lab:policy:rule_0",
+        "kinds": [
+          "Authelia_Policy"
+        ],
+        "properties": {
+          "name": "rule_0",
+          "source": "authelia",
+          "instance": "authelia-lab",
+          "collected_at": "2026-12-17T14:47:24.545474+00:00",
+          "level": "bypass",
+          "requires_mfa": false,
+          "rule_index": 0
+        }
+      },
+      {
+        "id": "authelia:authelia-lab:policy:rule_1",
+        "kinds": [
+          "Authelia_Policy"
+        ],
+        "properties": {
+          "name": "rule_1",
+          "source": "authelia",
+          "instance": "authelia-lab",
+          "collected_at": "2026-12-17T14:47:24.545474+00:00",
+          "level": "one_factor",
+          "requires_mfa": false,
+          "rule_index": 1
+        }
+      },
+      {
+        "id": "authelia:authelia-lab:policy:rule_2",
+        "kinds": [
+          "Authelia_Policy"
+        ],
+        "properties": {
+          "name": "rule_2",
+          "source": "authelia",
+          "instance": "authelia-lab",
+          "collected_at": "2026-12-17T14:47:24.545474+00:00",
+          "level": "one_factor",
+          "requires_mfa": false,
+          "rule_index": 2
+        }
+      },
+      {
+        "id": "authelia:authelia-lab:policy:rule_3",
+        "kinds": [
+          "Authelia_Policy"
+        ],
+        "properties": {
+          "name": "rule_3",
+          "source": "authelia",
+          "instance": "authelia-lab",
+          "collected_at": "2026-12-17T14:47:24.545474+00:00",
+          "level": "two_factor",
+          "requires_mfa": true,
+          "rule_index": 3
+        }
+      }
+    ],
+    "edges": [
+      {
+        "kind": "Authelia_MemberOf",
+        "start": {
+          "value": "authelia:authelia-lab:user:alice",
+          "match_by": "id"
+        },
+        "end": {
+          "value": "authelia:authelia-lab:group:admins",
+          "match_by": "id"
+        }
+      },
+      {
+        "kind": "Authelia_MemberOf",
+        "start": {
+          "value": "authelia:authelia-lab:user:alice",
+          "match_by": "id"
+        },
+        "end": {
+          "value": "authelia:authelia-lab:group:dev",
+          "match_by": "id"
+        }
+      },
+      {
+        "kind": "Authelia_MemberOf",
+        "start": {
+          "value": "authelia:authelia-lab:user:bob",
+          "match_by": "id"
+        },
+        "end": {
+          "value": "authelia:authelia-lab:group:dev",
+          "match_by": "id"
+        }
+      },
+      {
+        "kind": "Authelia_MemberOf",
+        "start": {
+          "value": "authelia:authelia-lab:user:carol",
+          "match_by": "id"
+        },
+        "end": {
+          "value": "authelia:authelia-lab:group:dev",
+          "match_by": "id"
+        }
+      },
+      {
+        "kind": "Authelia_ProtectedBy",
+        "start": {
+          "value": "authelia:authelia-lab:policy:rule_0",
+          "match_by": "id"
+        },
+        "end": {
+          "value": "authelia:authelia-lab:app:public.lab.local",
+          "match_by": "id"
+        },
+        "properties": {
+          "rule_index": 0
+        }
+      },
+      {
+        "kind": "Authelia_ProtectedBy",
+        "start": {
+          "value": "authelia:authelia-lab:policy:rule_1",
+          "match_by": "id"
+        },
+        "end": {
+          "value": "authelia:authelia-lab:app:app1.lab.local",
+          "match_by": "id"
+        },
+        "properties": {
+          "rule_index": 1
+        }
+      },
+      {
+        "kind": "Authelia_CanAccess",
+        "start": {
+          "value": "authelia:authelia-lab:group:dev",
+          "match_by": "id"
+        },
+        "end": {
+          "value": "authelia:authelia-lab:app:app1.lab.local",
+          "match_by": "id"
+        },
+        "properties": {
+          "policy": "one_factor",
+          "rule_index": 1
+        }
+      },
+      {
+        "kind": "Authelia_ProtectedBy",
+        "start": {
+          "value": "authelia:authelia-lab:policy:rule_2",
+          "match_by": "id"
+        },
+        "end": {
+          "value": "authelia:authelia-lab:app:app2.lab.local",
+          "match_by": "id"
+        },
+        "properties": {
+          "rule_index": 2
+        }
+      },
+      {
+        "kind": "Authelia_CanAccess",
+        "start": {
+          "value": "authelia:authelia-lab:group:dev",
+          "match_by": "id"
+        },
+        "end": {
+          "value": "authelia:authelia-lab:app:app2.lab.local",
+          "match_by": "id"
+        },
+        "properties": {
+          "policy": "one_factor",
+          "rule_index": 2
+        }
+      },
+      {
+        "kind": "Authelia_ProtectedBy",
+        "start": {
+          "value": "authelia:authelia-lab:policy:rule_3",
+          "match_by": "id"
+        },
+        "end": {
+          "value": "authelia:authelia-lab:app:admin.lab.local",
+          "match_by": "id"
+        },
+        "properties": {
+          "rule_index": 3
+        }
+      },
+      {
+        "kind": "Authelia_CanAccess",
+        "start": {
+          "value": "authelia:authelia-lab:group:admins",
+          "match_by": "id"
+        },
+        "end": {
+          "value": "authelia:authelia-lab:app:admin.lab.local",
+          "match_by": "id"
+        },
+        "properties": {
+          "policy": "two_factor",
+          "rule_index": 3
+        }
+      }
+    ]
+  }
+}
