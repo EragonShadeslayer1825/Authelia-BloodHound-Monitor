@@ -1,0 +1,20 @@
+access_control:
+  default_policy: deny
+  rules:
+    - domain: grafana.lab.local
+      policy: two_factor
+      subject: "group:admins"
+identity_providers:
+  oidc:
+    clients:
+      - client_id: grafana
+        client_secret: "FAKE_SECRET_DO_NOT_USE"
+        redirect_uris:
+          - https://grafana.lab.local/login/generic_oauth
+        scopes: [openid, profile, groups]
+      - client_id: wiki
+        client_secret: "FAKE_SECRET_2_DO_NOT_USE"
+        redirect_uris:
+          - https://wiki.lab.local/callback
+          - https://*.lab.local/callback
+        scopes: [openid, email]
