@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 from app.bloodhound.client import BloodHoundClient, load_env
 from app.findings.store import open_database, record_failure, record_success, result_rows
 from app.cypher_guard import check_read_only
+from app.log import event
 from app.notifications.slack import send_pending
 from app.queries import all_queries, as_dict, import_yaml
 
@@ -40,6 +41,7 @@ def run(client, session: Session, queries: list[dict]) -> int:
         except (RuntimeError, requests.RequestException, ValueError) as exc:
             print(f"  ERROR: {exc}")
             record_failure(session, q, str(exc))
+            event("query_failed", 40, query=q["id"], error=type(exc).__name__)
             failed += 1
             continue
         limit = q.get("result_limit", 500)
@@ -50,6 +52,7 @@ def run(client, session: Session, queries: list[dict]) -> int:
             result = {**result, key: (result[key][:limit] if key == "edges"
                                       else dict(list(result[key].items())[:limit]))}
         changes = record_success(session, q, result, complete)
+        event("query_done", query=q["id"], **{k: len(v) for k, v in changes.items()})
         for kind, items in changes.items():
             for item in sorted(items):
                 print(f"  {kind.upper()}: {item}")

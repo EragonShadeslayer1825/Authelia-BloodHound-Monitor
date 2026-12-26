@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 
 from app.bloodhound.client import load_env
 from app.findings.store import Alert, Finding
+from app.log import event
 
 MAX_ATTEMPTS = 5  # across runs
 
@@ -80,6 +81,7 @@ def send_pending(session: Session, webhook: str | None, bloodhound_url: str,
         if not error:
             alert.sent_at = datetime.now(timezone.utc)
             sent += 1
+        event("slack_alert", 40 if error else 20, finding=finding.id, status=alert.status)
         session.commit()  # record each send, so a crash does not repeat it
         sleep(1)  # webhooks allow about one message per second
     print(f"Slack: {sent} sent, {len(pending) - sent} failed.")

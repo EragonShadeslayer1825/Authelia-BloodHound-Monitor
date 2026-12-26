@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from app import run_queries, upload_graph
 from app.findings.store import JobRun, get_interval, open_database
+from app.log import event
 
 INGEST_WAIT_SECONDS = 90  # BloodHound ingests uploads in the background
 
@@ -41,6 +42,8 @@ def wait(default: float, sleep=time.sleep) -> None:
 
 def cycle(sleep=time.sleep, record=lambda job, ok: None) -> None:
     """One round. A failure is reported and never stops the worker."""
+    started = time.monotonic()
+    event("cycle_start")
     try:
         failed = upload_graph.main([])
         record("sync", not failed)
@@ -49,7 +52,9 @@ def cycle(sleep=time.sleep, record=lambda job, ok: None) -> None:
         sleep(INGEST_WAIT_SECONDS)
         record("queries", not run_queries.main([]))
     except Exception as exc:  # keep the worker alive
-        print(f"Cycle failed: {type(exc).__name__}: {exc}", file=sys.stderr)
+        event("cycle_error", 40, error=type(exc).__name__)
+    finally:
+        event("cycle_end", seconds=round(time.monotonic() - started, 1))
 
 
 def main(argv: list[str] | None = None) -> None:

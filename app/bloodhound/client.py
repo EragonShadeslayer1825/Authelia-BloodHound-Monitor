@@ -4,10 +4,13 @@ import hashlib
 import hmac
 import json
 import os
+import time
 from datetime import datetime
 from pathlib import Path
 
 import requests
+
+from app.log import event
 
 
 def load_env(path: Path = Path(".env")) -> None:
@@ -21,7 +24,8 @@ def load_env(path: Path = Path(".env")) -> None:
 
 class BloodHoundClient:
     def __init__(self, base_url: str, token_id: str, token_key: str,
-                 timeout: int = 60):
+                 timeout: int | None = None):
+        timeout = timeout or int(os.environ.get("BLOODHOUND_TIMEOUT") or 60)
         self.base = base_url.rstrip("/")
         self.token_id, self._key, self.timeout = token_id, token_key, timeout
 
@@ -53,6 +57,21 @@ class BloodHoundClient:
             raise RuntimeError(f"POST {uri} failed: {r.status_code} {r.text[:300]}")
         return r
 
+    def _read(self, uri: str, body: bytes, sleep=time.sleep) -> requests.Response:
+        """Retry read-only requests on temporary failures. Never used for uploads."""
+        for attempt in (1, 2, 3):
+            try:
+                r = self.request("POST", uri, body)
+                if r.status_code not in (429, 502, 503, 504) or attempt == 3:
+                    return r
+                reason = f"HTTP {r.status_code}"
+            except requests.ConnectionError as exc:  # timeouts of slow queries are not retried
+                if attempt == 3:
+                    raise
+                reason = type(exc).__name__
+            event("bloodhound_retry", 30, attempt=attempt, reason=reason)
+            sleep(2 ** attempt)
+
     def upload(self, payload: dict) -> int:
         job = self._post("/api/v2/file-upload/start").json()["data"]["id"]
         self._post(f"/api/v2/file-upload/{job}", json.dumps(payload).encode())
@@ -63,7 +82,7 @@ class BloodHoundClient:
         """Return {"nodes": {...}, "edges": [...]}; empty when nothing matches."""
         uri = "/api/v2/graphs/cypher"
         body = json.dumps({"query": query, "include_properties": True}).encode()
-        r = self.request("POST", uri, body)
+        r = self._read(uri, body)
         if r.status_code == 404:  # BloodHound's answer for "no results"
             return {"nodes": {}, "edges": []}
         if not r.ok:
