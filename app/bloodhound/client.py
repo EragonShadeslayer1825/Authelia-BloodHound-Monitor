@@ -22,6 +22,11 @@ def load_env(path: Path = Path(".env")) -> None:
                 os.environ.setdefault(key.strip(), value.strip().strip("\"'"))
 
 
+# BloodHound job statuses that will not change any more (2 is "complete")
+BAD_END = {-1: "invalid", 3: "canceled", 4: "timed out", 5: "failed",
+           8: "partially complete"}
+
+
 class BloodHoundClient:
     def __init__(self, base_url: str, token_id: str, token_key: str,
                  timeout: int | None = None):
@@ -77,6 +82,34 @@ class BloodHoundClient:
         self._post(f"/api/v2/file-upload/{job}", json.dumps(payload).encode())
         self._post(f"/api/v2/file-upload/{job}/end")
         return job
+
+    def job_status(self, job: int) -> int | None:
+        """Status of one upload job, or None if it cannot be read."""
+        try:
+            r = self.request("GET", f"/api/v2/file-upload?id=eq:{int(job)}")
+            rows = r.json().get("data") if r.ok else None
+            return next((x["status"] for x in rows or [] if x.get("id") == job), None)
+        except (requests.RequestException, ValueError, KeyError, AttributeError):
+            return None
+
+    def wait_for_ingest(self, job: int, limit: int = 600, sleep=time.sleep) -> bool:
+        """True when complete, False if the status is unreadable.
+
+        Raises RuntimeError if the job ends badly or takes longer than limit seconds.
+        """
+        unread = 0
+        for waited in range(0, limit + 1, 5):
+            status = self.job_status(job)
+            if status == 2:
+                return True
+            if status in BAD_END:
+                raise RuntimeError(f"upload job {job} {BAD_END[status]}")
+            unread = unread + 1 if status is None else 0
+            if unread == 3:
+                return False
+            if waited < limit:
+                sleep(5)
+        raise RuntimeError(f"upload job {job} not finished after {limit} seconds")
 
     def cypher(self, query: str) -> dict:
         """Return {"nodes": {...}, "edges": [...]}; empty when nothing matches."""

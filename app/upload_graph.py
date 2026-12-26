@@ -7,10 +7,12 @@ import argparse
 import json
 import os
 import sys
+import time
 from pathlib import Path
 
 from app.bloodhound.client import BloodHoundClient, load_env
 from app.collectors.authelia_file_collector import collect_authelia_data
+from app.log import event
 from app.opengraph.mapper import map_to_opengraph
 from app.opengraph.validator import validate_opengraph
 
@@ -43,7 +45,13 @@ def main(argv: list[str] | None = None) -> int:
             client = BloodHoundClient.from_env(args.url)
             client.set_icon("Authelia_StaleUser", "user-slash", "#E53935")
             job = client.upload(payload)
-            print(f"Sent as upload job {job}. Check its status in BloodHound.")
+            print(f"Sent as upload job {job}. Waiting for BloodHound to finish.")
+            limit = int(os.environ.get("INGEST_TIMEOUT") or 600)
+            if client.wait_for_ingest(job, limit):
+                event("ingest_complete", job=job)
+            else:
+                event("ingest_status_unknown", 30, job=job)
+                time.sleep(90)  # the old fixed wait, as a fallback
     except KeyError as exc:
         print(f"Failed: missing setting or field {exc}", file=sys.stderr)
         return 1
