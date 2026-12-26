@@ -33,6 +33,7 @@ def message(f: Finding, bloodhound_url: str) -> str:
         f"Last seen: {f.last_seen:%Y-%m-%d %H:%M} UTC",
         f"Remediation: {escape(f.remediation)}",
         f"BloodHound: {bloodhound_url.rstrip('/')}/ui/explore",
+        f"Details: {os.environ.get('APP_BASE_URL', 'http://localhost:8000').rstrip('/')}/findings/{f.id}",
     ])
 
 

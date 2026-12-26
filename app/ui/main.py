@@ -1,0 +1,172 @@
+"""Web UI: login, dashboard and findings.
+
+    python -m app.ui.main          (http://localhost:8000)
+
+Needs UI_PASSWORD (12+ characters) in .env.
+"""
+import hmac
+import json
+import os
+import secrets
+import sys
+import time
+
+import uvicorn
+from fastapi import FastAPI, Form, HTTPException, Request
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+from jinja2 import DictLoader, Environment
+from sqlalchemy import func, select, text
+from sqlalchemy.orm import Session
+from starlette.middleware.sessions import SessionMiddleware
+
+from app.bloodhound.client import load_env
+from app.findings.store import Alert, Finding, QueryRun, open_database
+from app.ui.templates import TEMPLATES
+
+SEVERITIES = ["critical", "high", "medium", "low"]
+STATUSES = ["open", "acknowledged", "resolved", "false_positive"]
+MAX_FAILURES, WINDOW = 5, 300  # login attempts per address, per 5 minutes
+PAGE = 50
+
+
+def create_app(password: str, database_url: str | None = None) -> FastAPI:
+    if len(password) < 12:
+        raise ValueError("UI_PASSWORD must be at least 12 characters")
+    app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+    app.add_middleware(SessionMiddleware,
+                       secret_key=os.environ.get("UI_SECRET") or secrets.token_hex(32),
+                       same_site="strict", max_age=8 * 3600,
+                       https_only=os.environ.get("UI_HTTPS") == "1")
+    engine = open_database(database_url)
+    env = Environment(loader=DictLoader(TEMPLATES), autoescape=True)
+    failures: dict[str, list[float]] = {}
+
+    @app.middleware("http")
+    async def security_headers(request: Request, call_next):
+        response = await call_next(request)
+        response.headers["Content-Security-Policy"] = (
+            "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; "
+            "frame-ancestors 'none'")
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["Cache-Control"] = "no-store"
+        return response
+
+    def page(request: Request, name: str, code: int = 200, **values) -> HTMLResponse:
+        csrf = request.session.setdefault("csrf", secrets.token_urlsafe(24))
+        return HTMLResponse(env.get_template(name).render(
+            csrf=csrf, signed_in=request.session.get("user", False), **values), code)
+
+    def check_csrf(request: Request, token: str) -> None:
+        expected = request.session.get("csrf", "")
+        if not expected or not hmac.compare_digest(token.encode(), expected.encode()):
+            raise HTTPException(403, "Form expired. Reload the page and try again.")
+
+    def login_needed(request: Request):
+        if not request.session.get("user"):
+            raise HTTPException(303, headers={"Location": "/login"})
+
+    @app.get("/healthz")
+    def healthz():
+        return {"status": "ok"}
+
+    @app.get("/readyz")
+    def readyz():
+        try:
+            with engine.connect() as c:
+                c.execute(text("SELECT 1"))
+        except Exception:  # never expose database details
+            return JSONResponse({"status": "database unavailable"}, 503)
+        return {"status": "ready"}
+
+    @app.get("/login")
+    def login_form(request: Request):
+        return page(request, "login")
+
+    @app.post("/login")
+    def login(request: Request, csrf: str = Form(""), pw: str = Form("")):
+        check_csrf(request, csrf)
+        who = request.client.host if request.client else "?"
+        recent = [t for t in failures.get(who, []) if time.time() - t < WINDOW]
+        if len(recent) >= MAX_FAILURES:
+            return page(request, "login", 429, error="Too many attempts. Wait 5 minutes.")
+        if not hmac.compare_digest(pw.encode(), password.encode()):
+            failures[who] = recent + [time.time()]
+            return page(request, "login", 401, error="Wrong password.")
+        failures.pop(who, None)
+        request.session.clear()
+        request.session["user"] = True
+        return RedirectResponse("/", 303)
+
+    @app.post("/logout")
+    def logout(request: Request, csrf: str = Form("")):
+        check_csrf(request, csrf)
+        request.session.clear()
+        return RedirectResponse("/login", 303)
+
+    @app.get("/")
+    def dashboard(request: Request):
+        login_needed(request)
+        with Session(engine) as s:
+            counts = dict(s.execute(
+                select(Finding.severity, func.count()).where(Finding.status == "open")
+                .group_by(Finding.severity)).all())
+            last_run = s.scalar(select(func.max(QueryRun.ran_at)))
+            failed = s.scalars(select(QueryRun).where(QueryRun.ok.is_(False))
+                               .order_by(QueryRun.id.desc()).limit(5)).all()
+            alerts = s.execute(
+                select(Alert, Finding).join(Finding, Finding.id == Alert.finding_id)
+                .order_by(Alert.sent_at.desc().nulls_last()).limit(10)).all()
+            return page(request, "dashboard", severities=SEVERITIES, counts=counts,
+                        last_run=last_run, failed=failed, alerts=alerts)
+
+    @app.get("/findings")
+    def findings(request: Request, severity: str = "", status: str = "", p: int = 1):
+        login_needed(request)
+        q = select(Finding).order_by(Finding.last_seen.desc(), Finding.id)
+        if severity in SEVERITIES:
+            q = q.where(Finding.severity == severity)
+        if status in STATUSES:
+            q = q.where(Finding.status == status)
+        p = max(p, 1)
+        with Session(engine) as s:
+            rows = s.scalars(q.offset((p - 1) * PAGE).limit(PAGE + 1)).all()
+            return page(request, "findings", rows=rows[:PAGE], more=len(rows) > PAGE,
+                        p=p, severity=severity, status=status,
+                        severities=SEVERITIES, statuses=STATUSES)
+
+    @app.get("/findings/{finding_id}")
+    def detail(request: Request, finding_id: int):
+        login_needed(request)
+        with Session(engine) as s:
+            f = s.get(Finding, finding_id)
+            if f is None:
+                raise HTTPException(404)
+            return page(request, "detail", f=f, alert=s.get(Alert, finding_id),
+                        raw=json.dumps(f.row, indent=2), statuses=STATUSES)
+
+    @app.post("/findings/{finding_id}/status")
+    def set_status(request: Request, finding_id: int, csrf: str = Form(""),
+                   status: str = Form("")):
+        login_needed(request)
+        check_csrf(request, csrf)
+        if status not in STATUSES:
+            raise HTTPException(400)
+        with Session(engine) as s:
+            f = s.get(Finding, finding_id)
+            if f is None:
+                raise HTTPException(404)
+            print(f"audit: finding {f.id} status {f.status} -> {status}", flush=True)
+            f.status = status
+            s.commit()
+        return RedirectResponse(f"/findings/{finding_id}", 303)
+
+    return app
+
+
+if __name__ == "__main__":
+    load_env()
+    try:
+        application = create_app(os.environ.get("UI_PASSWORD", ""))
+    except ValueError as exc:
+        sys.exit(str(exc))
+    uvicorn.run(application, host=os.environ.get("UI_HOST", "127.0.0.1"), port=8000)

@@ -1,0 +1,65 @@
+"""HTML templates. Jinja escapes every value."""
+
+_BASE = """<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Authelia monitor</title><style>
+body{font-family:system-ui,sans-serif;max-width:60rem;margin:auto;padding:1rem}
+nav{display:flex;gap:1rem;align-items:center;margin-bottom:1rem}
+table{border-collapse:collapse;width:100%}td,th{border-bottom:1px solid #ccc;padding:.4rem;text-align:left}
+.cards{display:flex;gap:1rem;flex-wrap:wrap}.card{border:1px solid #ccc;border-radius:6px;padding:.8rem 1.5rem}
+form.inline{display:inline}pre{background:#f4f4f4;padding:.8rem;overflow:auto}.error{color:#b00020}
+</style></head><body>
+{% if signed_in %}<nav><a href="/">Dashboard</a><a href="/findings">Findings</a>
+<form class="inline" method="post" action="/logout"><input type="hidden" name="csrf" value="{{csrf}}">
+<button>Log out</button></form></nav>{% endif %}
+{% block body %}{% endblock %}</body></html>"""
+
+
+def _page(body: str) -> str:
+    return '{% extends "base" %}{% block body %}' + body + "{% endblock %}"
+
+
+TEMPLATES = {
+    "base": _BASE,
+    "login": _page("""<h1>Sign in</h1>{% if error %}<p class="error">{{error}}</p>{% endif %}
+<form method="post" action="/login"><input type="hidden" name="csrf" value="{{csrf}}">
+<label>Password <input type="password" name="pw" required autofocus></label>
+<button>Sign in</button></form>"""),
+    "dashboard": _page("""<h1>Dashboard</h1><h2>Open findings</h2><div class="cards">
+{% for s in severities %}<a class="card" href="/findings?status=open&severity={{s}}">
+{{s|title}}: <b>{{counts.get(s, 0)}}</b></a>{% endfor %}</div>
+<p>Last successful or failed query run (UTC):
+{{last_run.strftime('%Y-%m-%d %H:%M') if last_run else 'never'}}</p>
+<h2>Recent alerts</h2><table><tr><th>Finding</th><th>Delivery</th></tr>
+{% for a, f in alerts %}<tr><td><a href="/findings/{{f.id}}">{{f.query_name}}: {{f.summary}}</a></td>
+<td>{{a.status}}</td></tr>{% else %}<tr><td colspan="2">None yet.</td></tr>{% endfor %}</table>
+<h2>Recent query failures</h2><table>
+{% for r in failed %}<tr><td>{{r.ran_at.strftime('%Y-%m-%d %H:%M')}}</td><td>{{r.query_id}}</td>
+<td>{{r.error}}</td></tr>{% else %}<tr><td>None.</td></tr>{% endfor %}</table>"""),
+    "findings": _page("""<h1>Findings</h1><form method="get">
+<select name="severity"><option value="">All severities</option>{% for s in severities %}
+<option {{'selected' if s == severity}}>{{s}}</option>{% endfor %}</select>
+<select name="status"><option value="">All statuses</option>{% for s in statuses %}
+<option {{'selected' if s == status}}>{{s}}</option>{% endfor %}</select>
+<button>Filter</button></form>
+<table><tr><th>ID</th><th>Severity</th><th>Query</th><th>Affected</th><th>Status</th></tr>
+{% for f in rows %}<tr><td><a href="/findings/{{f.id}}">{{f.id}}</a></td><td>{{f.severity}}</td>
+<td>{{f.query_name}}</td><td>{{f.summary}}</td><td>{{f.status}}</td></tr>
+{% else %}<tr><td colspan="5">No findings.</td></tr>{% endfor %}</table>
+<p>{% if p > 1 %}<a href="?severity={{severity|urlencode}}&status={{status|urlencode}}&p={{p-1}}">Previous</a>{% endif %}
+{% if more %}<a href="?severity={{severity|urlencode}}&status={{status|urlencode}}&p={{p+1}}">Next</a>{% endif %}</p>"""),
+    "detail": _page("""<h1>Finding #{{f.id}}</h1><table>
+<tr><th>Query</th><td>{{f.query_name}}</td></tr><tr><th>Severity</th><td>{{f.severity}}</td></tr>
+<tr><th>Status</th><td>{{f.status}}</td></tr><tr><th>Affected</th><td>{{f.summary}}</td></tr>
+<tr><th>First seen (UTC)</th><td>{{f.first_seen.strftime('%Y-%m-%d %H:%M')}}</td></tr>
+<tr><th>Last seen (UTC)</th><td>{{f.last_seen.strftime('%Y-%m-%d %H:%M')}}</td></tr>
+<tr><th>Times seen</th><td>{{f.occurrence_count}}</td></tr>
+<tr><th>Slack alert</th><td>{{alert.status if alert else 'none'}}</td></tr>
+<tr><th>Remediation</th><td>{{f.remediation}}</td></tr></table>
+<h2>Set status</h2>{% for s in statuses if s != f.status %}
+<form class="inline" method="post" action="/findings/{{f.id}}/status">
+<input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="status" value="{{s}}">
+<button>{{s|replace('_', ' ')}}</button></form>{% endfor %}
+<p>A finding marked resolved reopens if the next run still finds it.</p>
+<h2>Raw result</h2><pre>{{raw}}</pre>"""),
+}

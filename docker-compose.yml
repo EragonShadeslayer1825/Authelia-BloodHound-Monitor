@@ -29,5 +29,21 @@ services:
       - ./.env:/app/.env:ro
       - ./lab/authelia/config:/authelia:ro
 
+  ui:
+    build: .
+    command: python -m app.ui.main
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DB_HOST: db
+      DB_PASSWORD: ${DB_PASSWORD}
+      UI_HOST: 0.0.0.0
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - ./.env:/app/.env:ro
+
 volumes:
   monitor-db:
