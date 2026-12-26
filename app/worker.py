@@ -6,18 +6,48 @@ import argparse
 import sys
 import time
 
+from sqlalchemy.orm import Session
+
 from app import run_queries, upload_graph
+from app.findings.store import JobRun, get_interval, open_database
 
 INGEST_WAIT_SECONDS = 90  # BloodHound ingests uploads in the background
 
 
-def cycle(sleep=time.sleep) -> None:
+def save_job(job: str, ok: bool) -> None:
+    try:
+        with Session(open_database()) as s:
+            s.add(JobRun(job=job, ok=ok))
+            s.commit()
+    except Exception as exc:  # history must never stop the worker
+        print(f"Could not record job: {type(exc).__name__}", file=sys.stderr)
+
+
+def current_interval(default: float) -> float:
+    try:
+        with Session(open_database()) as s:
+            return get_interval(s, default)
+    except Exception:
+        return default
+
+
+def wait(default: float, sleep=time.sleep) -> None:
+    """Sleep in short steps so a new interval from the UI applies soon."""
+    waited = 0
+    while waited < current_interval(default) * 60:
+        sleep(15)
+        waited += 15
+
+
+def cycle(sleep=time.sleep, record=lambda job, ok: None) -> None:
     """One round. A failure is reported and never stops the worker."""
     try:
-        if upload_graph.main([]):
+        failed = upload_graph.main([])
+        record("sync", not failed)
+        if failed:
             return  # no fresh graph: leave findings as they are
         sleep(INGEST_WAIT_SECONDS)
-        run_queries.main([])
+        record("queries", not run_queries.main([]))
     except Exception as exc:  # keep the worker alive
         print(f"Cycle failed: {type(exc).__name__}: {exc}", file=sys.stderr)
 
@@ -27,9 +57,10 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--minutes", type=float, default=30)
     args = p.parse_args(argv)
     while True:
-        cycle()
-        print(f"\nNext run in {args.minutes:g} minutes. Ctrl+C to stop.", flush=True)
-        time.sleep(args.minutes * 60)
+        cycle(record=save_job)
+        print(f"\nNext run in {current_interval(args.minutes):g} minutes. "
+              "Ctrl+C to stop.", flush=True)
+        wait(args.minutes)
 
 
 if __name__ == "__main__":

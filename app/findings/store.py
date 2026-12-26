@@ -50,6 +50,32 @@ class QueryRun(Base):
     error: Mapped[str] = mapped_column(default="")
 
 
+class JobRun(Base):
+    __tablename__ = "job_runs"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    job: Mapped[str] = mapped_column(String(20), index=True)
+    ran_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    ok: Mapped[bool]
+
+
+class Setting(Base):
+    __tablename__ = "settings"
+
+    key: Mapped[str] = mapped_column(String(50), primary_key=True)
+    value: Mapped[str] = mapped_column(String(200))
+
+
+def get_interval(session: Session, default: float = 30) -> float:
+    row = session.get(Setting, "interval_minutes")
+    return float(row.value) if row else default
+
+
+def set_interval(session: Session, minutes: int) -> None:
+    session.merge(Setting(key="interval_minutes", value=str(minutes)))
+    session.commit()
+
+
 class Query(Base):
     __tablename__ = "queries"
 

@@ -9,7 +9,7 @@ table{border-collapse:collapse;width:100%}td,th{border-bottom:1px solid #ccc;pad
 .cards{display:flex;gap:1rem;flex-wrap:wrap}.card{border:1px solid #ccc;border-radius:6px;padding:.8rem 1.5rem}
 form.inline{display:inline}textarea{width:100%;font-family:monospace}.ok{color:#176b2c}pre{background:#f4f4f4;padding:.8rem;overflow:auto}.error{color:#b00020}
 </style></head><body>
-{% if signed_in %}<nav><a href="/">Dashboard</a><a href="/findings">Findings</a><a href="/queries">Queries</a>
+{% if signed_in %}<nav><a href="/">Dashboard</a><a href="/findings">Findings</a><a href="/queries">Queries</a><a href="/settings">Settings and health</a>
 <form class="inline" method="post" action="/logout"><input type="hidden" name="csrf" value="{{csrf}}">
 <button>Log out</button></form></nav>{% endif %}
 {% block body %}{% endblock %}</body></html>"""
@@ -101,3 +101,24 @@ TEMPLATES["query"] = _page("""<h1>{{'New query' if new else q.name}}</h1>
 <input type="hidden" name="csrf" value="{{csrf}}">
 <label><input type="checkbox" name="confirm" required> Delete this query and resolve its findings</label>
 <button>Delete</button></form>{% endif %}""")
+
+TEMPLATES["settings"] = _page("""<h1>Settings and health</h1>
+{% if message %}<p class="ok">{{message}}</p>{% endif %}
+{% if error %}<p class="error">{{error}}</p>{% endif %}
+<h2>Health (times in UTC)</h2><p class="ok">Database: connected</p>
+<table><tr><th>Job</th><th>Last result</th><th>Last run</th><th>Last success</th></tr>
+{% for label, last, good in jobs %}<tr><td>{{label}}</td>
+<td>{% if not last %}unknown{% elif last.ok %}ok{% else %}<span class="error">failed (see app logs)</span>{% endif %}</td>
+<td>{{last.ran_at.strftime('%Y-%m-%d %H:%M') if last else 'never'}}</td>
+<td>{{good.ran_at.strftime('%Y-%m-%d %H:%M') if good else 'never'}}</td></tr>{% endfor %}</table>
+<p>Last Slack delivery: {{alert.status if alert else 'none yet'}}</p>
+<form class="inline" method="post" action="/settings/check-bloodhound">
+<input type="hidden" name="csrf" value="{{csrf}}"><button>Check BloodHound</button></form>
+<form class="inline" method="post" action="/settings/test-slack">
+<input type="hidden" name="csrf" value="{{csrf}}"><button>Send Slack test</button></form>
+<h2>Run interval</h2><form method="post" action="/settings/interval">
+<input type="hidden" name="csrf" value="{{csrf}}">
+<label>Minutes <input type="number" name="minutes" min="1" max="1440" value="{{interval|int}}" required></label>
+<button>Save</button></form>
+<h2>Configuration (set in .env or docker-compose.yml)</h2><table>
+{% for name, value in config %}<tr><th>{{name}}</th><td>{{value}}</td></tr>{% endfor %}</table>""")

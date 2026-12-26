@@ -25,6 +25,7 @@ from app.bloodhound.client import BloodHoundClient, load_env
 from app.findings.store import Alert, Finding, QueryRun, open_database
 from app.queries import all_queries, import_yaml
 from app.ui.query_routes import add_query_routes
+from app.ui.settings_routes import add_settings_routes
 from app.ui.templates import TEMPLATES
 
 SEVERITIES = ["critical", "high", "medium", "low"]
@@ -171,6 +172,7 @@ def create_app(password: str, database_url: str | None = None,
         return RedirectResponse(f"/findings/{finding_id}", 303)
 
     add_query_routes(app, engine, page, login_needed, check_csrf, client_factory)
+    add_settings_routes(app, engine, page, login_needed, check_csrf, client_factory)
     return app
 
 
