@@ -22,6 +22,7 @@ services:
       DB_HOST: db
       DB_PASSWORD: ${DB_PASSWORD}
       BLOODHOUND_URL: http://host.docker.internal:8080
+      BLOODHOUND_PUBLIC_URL: http://localhost:8080
       AUTHELIA_CONFIG_DIR: /authelia
     extra_hosts:
       - "host.docker.internal:host-gateway"
@@ -40,6 +41,9 @@ services:
       DB_HOST: db
       DB_PASSWORD: ${DB_PASSWORD}
       UI_HOST: 0.0.0.0
+      BLOODHOUND_URL: http://host.docker.internal:8080
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     ports:
       - "127.0.0.1:8000:8000"
     volumes:

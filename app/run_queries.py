@@ -74,7 +74,8 @@ def main(argv: list[str] | None = None) -> int:
         client = BloodHoundClient.from_env(args.url)
         with Session(open_database()) as session:
             failed = run(client, session, saved_queries(session, args.queries))
-            send_pending(session, os.environ.get("SLACK_WEBHOOK_URL"), args.url)
+            send_pending(session, os.environ.get("SLACK_WEBHOOK_URL"),
+                         os.environ.get("BLOODHOUND_PUBLIC_URL", args.url))
             return 1 if failed else 0
     except (OSError, KeyError, TypeError, ValueError, RuntimeError, yaml.YAMLError,
             requests.RequestException, SQLAlchemyError) as exc:
