@@ -124,7 +124,8 @@ def open_database(url=None):
         Path("data").mkdir(exist_ok=True)
         url = "sqlite:///data/monitor.db"
     engine = create_engine(url, pool_pre_ping=True)
-    Base.metadata.create_all(engine)
+    from app.migrate import upgrade  # here to avoid a circular import
+    upgrade(engine)
     return engine
 
 
