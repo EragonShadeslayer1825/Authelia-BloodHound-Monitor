@@ -50,6 +50,24 @@ class QueryRun(Base):
     error: Mapped[str] = mapped_column(default="")
 
 
+class Alert(Base):
+    """Slack delivery state, one per finding."""
+
+    __tablename__ = "alerts"
+
+    finding_id: Mapped[int] = mapped_column(primary_key=True, autoincrement=False)
+    status: Mapped[str] = mapped_column(String(20), default="pending", index=True)
+    attempts: Mapped[int] = mapped_column(default=0)
+    sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    error: Mapped[str] = mapped_column(default="")
+
+
+def _queue_alert(session: Session, finding_id: int) -> None:
+    alert = session.get(Alert, finding_id) or Alert(finding_id=finding_id)
+    alert.status, alert.attempts, alert.sent_at, alert.error = "pending", 0, None, ""
+    session.add(alert)
+
+
 def open_database(url=None):
     """DATABASE_URL, else PostgreSQL from DB_HOST/..., else local SQLite."""
     url = url or os.environ.get("DATABASE_URL")
@@ -103,15 +121,19 @@ def record_success(session: Session, query: dict, result: dict) -> dict[str, lis
     for key, (summary, row) in current.items():
         f = existing.get(key)
         if f is None:
-            session.add(Finding(
+            f = Finding(
                 query_id=qid, query_name=query["name"], severity=query["severity"],
                 dedupe_key=key, summary=summary, row=row,
-                remediation=query.get("remediation", "")))
+                remediation=query.get("remediation", ""))
+            session.add(f)
+            session.flush()  # assigns f.id
+            _queue_alert(session, f.id)
             changes["new"].append(summary)
             continue
         if f.status == "resolved":
             f.status = "open"
             changes["reopened"].append(summary)
+            _queue_alert(session, f.id)
         f.last_seen, f.occurrence_count = now, f.occurrence_count + 1
         f.summary, f.query_name, f.severity = summary, query["name"], query["severity"]
         f.remediation = query.get("remediation", "")

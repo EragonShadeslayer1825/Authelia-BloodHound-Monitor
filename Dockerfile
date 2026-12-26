@@ -6,4 +6,4 @@ COPY app app
 COPY queries queries
 RUN useradd --uid 10001 monitor && mkdir output && chown monitor output
 USER monitor
-CMD ["python", "-m", "app.run_queries"]
+CMD ["python", "-m", "app.worker"]

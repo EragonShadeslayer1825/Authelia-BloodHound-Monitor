@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 
 from app.bloodhound.client import BloodHoundClient, load_env
 from app.findings.store import open_database, record_failure, record_success, result_rows
+from app.notifications.slack import send_pending
 
 # If this finds nothing, the graph is missing and no finding may be resolved.
 HAS_DATA = "MATCH (n:Authelia_User) RETURN n LIMIT 1"
@@ -67,7 +68,9 @@ def main(argv: list[str] | None = None) -> int:
         queries = load_queries(args.queries)
         client = BloodHoundClient.from_env(args.url)
         with Session(open_database()) as session:
-            return 1 if run(client, session, queries) else 0
+            failed = run(client, session, queries)
+            send_pending(session, os.environ.get("SLACK_WEBHOOK_URL"), args.url)
+            return 1 if failed else 0
     except (OSError, KeyError, TypeError, ValueError, RuntimeError, yaml.YAMLError,
             requests.RequestException, SQLAlchemyError) as exc:
         print(f"Failed: {exc}", file=sys.stderr)
