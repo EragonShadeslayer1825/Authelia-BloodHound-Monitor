@@ -14,7 +14,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.bloodhound.client import load_env
-from app.findings.store import Alert, Finding
+from app.findings.store import Alert, Finding, Query, open_database
 from app.log import event
 
 MAX_ATTEMPTS = 5  # across runs
@@ -25,11 +25,32 @@ def escape(text: str) -> str:
     return str(text).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")[:500]
 
 
-def message(f: Finding, bloodhound_url: str) -> str:
+KINDS = {"user": "Users", "group": "Groups", "all-users": "Groups", "app": "Applications",
+         "policy": "Policies", "oidc-client": "OIDC clients"}
+
+
+def affected(f: Finding) -> list[str]:
+    """'Users: alice' style lines; the kind comes from the stable node ID."""
+    row = f.row or {}
+    ids = [row[k] for k in ("source", "target", "node") if row.get(k)]
+    names = f.summary.split(" -> ") if len(ids) == 2 else [f.summary]
+    found: dict[str, list[str]] = {}
+    for node_id, name in zip(ids, names):
+        parts = str(node_id).lower().split(":")
+        kind = KINDS.get(parts[2]) if len(parts) > 3 else None
+        if kind:
+            found.setdefault(kind, []).append(escape(name))
+    lines = [f"{kind}: {', '.join(found[kind])}" for kind in KINDS.values() if kind in found]
+    return lines or [f"Affected: {escape(f.summary)}"]
+
+
+def message(f: Finding, bloodhound_url: str, description: str = "") -> str:
     return "\n".join([
         f":rotating_light: *BloodHound finding #{f.id}: {escape(f.query_name)}*",
         f"Severity: {escape(f.severity).title()}",
-        f"Affected: {escape(f.summary)}",
+        *([f"Why it matters: {escape(description)}"] if description else []),
+        *affected(f),
+        f"Path: {escape(f.summary)}",
         f"First seen: {f.first_seen:%Y-%m-%d %H:%M} UTC",
         f"Last seen: {f.last_seen:%Y-%m-%d %H:%M} UTC",
         f"Remediation: {escape(f.remediation)}",
@@ -74,7 +95,9 @@ def send_pending(session: Session, webhook: str | None, bloodhound_url: str,
         return 0
     sent = 0
     for alert, finding in pending:
-        error = post(webhook, message(finding, bloodhound_url), sleep=sleep)
+        query = session.get(Query, finding.query_id)
+        text = message(finding, bloodhound_url, query.description if query else "")
+        error = post(webhook, text, sleep=sleep)
         alert.attempts += 1
         alert.error = error
         alert.status = "failed" if error else "sent"
@@ -90,6 +113,15 @@ def send_pending(session: Session, webhook: str | None, bloodhound_url: str,
 
 if __name__ == "__main__":
     load_env()
+    if sys.argv[1:2] == ["--preview"]:  # print one finding's alert, send nothing
+        with Session(open_database()) as s:
+            finding = s.get(Finding, int(sys.argv[2]))
+            if finding is None:
+                sys.exit("No finding with that ID")
+            query = s.get(Query, finding.query_id)
+            print(message(finding, os.environ.get("BLOODHOUND_PUBLIC_URL", "http://localhost:8080"),
+                          query.description if query else ""))
+        sys.exit(0)
     url = os.environ.get("SLACK_WEBHOOK_URL")
     if not url:
         sys.exit("SLACK_WEBHOOK_URL is not set in .env")

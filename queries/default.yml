@@ -1,6 +1,7 @@
 queries:
   - id: disabled-users-in-groups
     name: Disabled users still in groups
+    description: A disabled account keeps group memberships that would grant access if re-enabled.
     severity: medium
     remediation: Remove the disabled account from its groups.
     cypher: |
@@ -8,6 +9,7 @@ queries:
       RETURN p
   - id: apps-without-mfa
     name: Applications without MFA
+    description: This application can be reached without a second factor.
     severity: high
     remediation: Use two_factor for this application if it is sensitive.
     cypher: |
@@ -16,6 +18,7 @@ queries:
       RETURN p
   - id: admin-group-members
     name: Members of admin groups
+    description: Admin group members have elevated access.
     severity: medium
     remediation: Check that every member still needs admin access.
     cypher: |
