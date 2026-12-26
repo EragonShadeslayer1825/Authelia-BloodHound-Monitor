@@ -32,6 +32,7 @@ SEVERITIES = ["critical", "high", "medium", "low"]
 STATUSES = ["open", "acknowledged", "resolved", "false_positive"]
 MAX_FAILURES, WINDOW = 5, 300  # login attempts per address, per 5 minutes
 PAGE = 50
+MAX_REQUESTS, MINUTE = 120, 60  # per address
 
 
 def _bloodhound() -> BloodHoundClient:
@@ -51,6 +52,22 @@ def create_app(password: str, database_url: str | None = None,
     engine = open_database(database_url)
     env = Environment(loader=DictLoader(TEMPLATES), autoescape=True)
     failures: dict[str, list[float]] = {}
+
+    hits: dict[str, int] = {}
+    window = [time.monotonic()]
+
+    @app.middleware("http")
+    async def rate_limit(request: Request, call_next):
+        if request.url.path not in ("/healthz", "/readyz"):
+            if time.monotonic() - window[0] >= MINUTE:
+                window[0] = time.monotonic()
+                hits.clear()
+            who = request.client.host if request.client else "?"
+            hits[who] = hits.get(who, 0) + 1
+            if hits[who] > MAX_REQUESTS:
+                return PlainTextResponse("Too many requests. Wait a minute.", 429,
+                                         headers={"Retry-After": str(MINUTE)})
+        return await call_next(request)
 
     @app.middleware("http")
     async def security_headers(request: Request, call_next):

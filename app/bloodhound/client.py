@@ -7,6 +7,7 @@ import os
 import time
 from datetime import datetime
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import requests
 
@@ -20,6 +21,17 @@ def load_env(path: Path = Path(".env")) -> None:
             key, sep, value = line.partition("=")
             if sep and not key.strip().startswith("#"):
                 os.environ.setdefault(key.strip(), value.strip().strip("\"'"))
+
+
+LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1", "host.docker.internal"}
+
+
+def check_transport(url: str) -> None:
+    """HTTPS is required, except for a BloodHound on this machine (the lab)."""
+    parts = urlsplit(url)
+    if parts.scheme == "https" or (parts.scheme == "http" and parts.hostname in LOCAL_HOSTS):
+        return
+    raise RuntimeError("BLOODHOUND_URL must use https:// for a remote server")
 
 
 # BloodHound job statuses that will not change any more (2 is "complete")
@@ -45,6 +57,7 @@ class BloodHoundClient:
 
     def request(self, method: str, uri: str, body: bytes = b"") -> requests.Response:
         """HMAC signing: method+URI, then date to the hour, then body."""
+        check_transport(self.base)
         now = datetime.now().astimezone().isoformat()
         key = self._key.encode()
         for part in (f"{method}{uri}".encode(), now[:13].encode(), body):
@@ -54,7 +67,8 @@ class BloodHoundClient:
                    "Signature": base64.b64encode(key).decode(),
                    "Content-Type": "application/json"}
         return requests.request(method, self.base + uri, headers=headers,
-                                data=body, timeout=self.timeout)
+                                data=body, timeout=self.timeout,
+                                allow_redirects=False)
 
     def _post(self, uri: str, body: bytes = b"") -> requests.Response:
         r = self.request("POST", uri, body)
