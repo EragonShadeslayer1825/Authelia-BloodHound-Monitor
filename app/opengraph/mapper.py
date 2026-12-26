@@ -31,15 +31,51 @@ def map_to_opengraph(data: AutheliaData) -> tuple[dict[str, Any], list[str]]:
         return nid
 
     def edge(kind: str, s: str, e: str, **props) -> None:
-        edges.setdefault((kind, s, e, props.get("rule_index")), {
+        # One arrow per (kind, start, end): BloodHound would merge repeats.
+        edges.setdefault((kind, s, e), {
             "kind": kind,
             "start": {"value": s, "match_by": "id"},
             "end": {"value": e, "match_by": "id"},
             **({"properties": props} if props else {})})
 
+    def access(sid: str, aid: str, rule, conditions: list[str]) -> None:
+        key = ("Authelia_CanAccess", sid, aid)
+        if key not in edges:
+            # First rule wins for "policy", as rules are in Authelia order.
+            edge("Authelia_CanAccess", sid, aid, policy=rule.policy,
+                 rule_index=rule.index, rule_indexes=[rule.index],
+                 conditional=bool(conditions),
+                 **({"conditions": conditions} if conditions else {}))
+            return
+        p = edges[key]["properties"]
+        p["rule_indexes"].append(rule.index)
+        if not conditions:  # any unconditional rule makes the arrow unconditional
+            p["conditional"] = False
+            p.pop("conditions", None)
+
+    def all_users() -> str:
+        """Synthetic group: every enabled user (for rules that name nobody)."""
+        nid = f"authelia:{inst}:all-users:all"
+        if nid not in nodes:
+            nodes[nid] = {"id": nid, "kinds": ["Authelia_Group"], "properties": {
+                "name": "All users", "source": "authelia", "instance": inst,
+                "collected_at": ts, "synthetic": True}}
+            for u in data.users:
+                if not u.disabled:
+                    edge("Authelia_MemberOf",
+                         node("Authelia_User", u.username, u.username), nid)
+        return nid
+
+    if data.default_policy != "deny":
+        warnings.append(f"default_policy {data.default_policy!r} not mapped")
+
     for u in data.users:
         node("Authelia_User", u.username, u.username, displayname=u.display_name,
              email=u.email, disabled=u.disabled)
+        if u.disabled and u.groups:
+            # First kind decides the icon, so this one goes first (red dot).
+            nodes[_nid(inst, "user", u.username)]["kinds"] = [
+                "Authelia_StaleUser", "Authelia_User"]
     for g in data.groups:
         node("Authelia_Group", g.name, g.name)
     for a in data.applications:
@@ -54,11 +90,15 @@ def map_to_opengraph(data: AutheliaData) -> tuple[dict[str, Any], list[str]]:
         pname = f"rule_{r.index}"
         pid = node("Authelia_Policy", pname, pname, level=r.policy,
                    requires_mfa=r.policy in MFA_LEVELS, rule_index=r.index)
+        conditions = [n for n in ("resources", "networks", "methods", "query")
+                      if getattr(r, n)]
         for d in r.domains:
             aid = node("Authelia_Application", d, d, is_wildcard="*" in d)
             edge("Authelia_ProtectedBy", pid, aid, rule_index=r.index)
             if r.policy == "deny":
                 continue
+            if not r.subjects:
+                access(all_users(), aid, r, conditions)
             for and_group in r.subjects:
                 if len(and_group) != 1:
                     warnings.append(f"rule {r.index}: AND-subject {and_group} skipped")
@@ -71,7 +111,7 @@ def map_to_opengraph(data: AutheliaData) -> tuple[dict[str, Any], list[str]]:
                 else:
                     warnings.append(f"rule {r.index}: unknown subject {and_group[0]!r}")
                     continue
-                edge("Authelia_CanAccess", sid, aid, policy=r.policy, rule_index=r.index)
+                access(sid, aid, r, conditions)
         if r.domain_regex:
             warnings.append(f"rule {r.index}: domain_regex not mapped")
 
@@ -79,7 +119,8 @@ def map_to_opengraph(data: AutheliaData) -> tuple[dict[str, Any], list[str]]:
         node("Authelia_OIDCClient", c.client_id, c.client_id,
              redirect_uris=c.redirect_uris, scopes=c.scopes)
 
-    payload = {"graph": {"nodes": list(nodes.values()), "edges": list(edges.values())}}
+    payload = {"metadata": {"source_kind": "Authelia_Base"},
+               "graph": {"nodes": list(nodes.values()), "edges": list(edges.values())}}
     return payload, warnings
 
 
