@@ -1,0 +1,4 @@
+PyYAML==6.0.3
+requests==2.34.2
+SQLAlchemy==2.0.43
+psycopg[binary]==3.2.10

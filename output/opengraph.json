@@ -1,4 +1,7 @@
 {
+  "metadata": {
+    "source_kind": "Authelia_Base"
+  },
   "graph": {
     "nodes": [
       {
@@ -10,7 +13,7 @@
           "name": "alice",
           "source": "authelia",
           "instance": "authelia-lab",
-          "collected_at": "2026-12-17T14:47:24.545474+00:00",
+          "collected_at": "2026-12-26T17:15:16.547963+00:00",
           "displayname": "Alice Admin",
           "email": "alice@lab.local",
           "disabled": false
@@ -25,7 +28,7 @@
           "name": "bob",
           "source": "authelia",
           "instance": "authelia-lab",
-          "collected_at": "2026-12-17T14:47:24.545474+00:00",
+          "collected_at": "2026-12-26T17:15:16.547963+00:00",
           "displayname": "Bob Developer",
           "email": "bob@lab.local",
           "disabled": false
@@ -34,13 +37,14 @@
       {
         "id": "authelia:authelia-lab:user:carol",
         "kinds": [
+          "Authelia_StaleUser",
           "Authelia_User"
         ],
         "properties": {
           "name": "carol",
           "source": "authelia",
           "instance": "authelia-lab",
-          "collected_at": "2026-12-17T14:47:24.545474+00:00",
+          "collected_at": "2026-12-26T17:15:16.547963+00:00",
           "displayname": "Carol Disabled",
           "email": "carol@lab.local",
           "disabled": true
@@ -55,7 +59,7 @@
           "name": "admins",
           "source": "authelia",
           "instance": "authelia-lab",
-          "collected_at": "2026-12-17T14:47:24.545474+00:00"
+          "collected_at": "2026-12-26T17:15:16.547963+00:00"
         }
       },
       {
@@ -67,7 +71,7 @@
           "name": "dev",
           "source": "authelia",
           "instance": "authelia-lab",
-          "collected_at": "2026-12-17T14:47:24.545474+00:00"
+          "collected_at": "2026-12-26T17:15:16.547963+00:00"
         }
       },
       {
@@ -79,7 +83,7 @@
           "name": "admin.lab.local",
           "source": "authelia",
           "instance": "authelia-lab",
-          "collected_at": "2026-12-17T14:47:24.545474+00:00",
+          "collected_at": "2026-12-26T17:15:16.547963+00:00",
           "is_wildcard": false
         }
       },
@@ -92,7 +96,7 @@
           "name": "app1.lab.local",
           "source": "authelia",
           "instance": "authelia-lab",
-          "collected_at": "2026-12-17T14:47:24.545474+00:00",
+          "collected_at": "2026-12-26T17:15:16.547963+00:00",
           "is_wildcard": false
         }
       },
@@ -105,7 +109,7 @@
           "name": "app2.lab.local",
           "source": "authelia",
           "instance": "authelia-lab",
-          "collected_at": "2026-12-17T14:47:24.545474+00:00",
+          "collected_at": "2026-12-26T17:15:16.547963+00:00",
           "is_wildcard": false
         }
       },
@@ -118,7 +122,7 @@
           "name": "public.lab.local",
           "source": "authelia",
           "instance": "authelia-lab",
-          "collected_at": "2026-12-17T14:47:24.545474+00:00",
+          "collected_at": "2026-12-26T17:15:16.547963+00:00",
           "is_wildcard": false
         }
       },
@@ -131,10 +135,23 @@
           "name": "rule_0",
           "source": "authelia",
           "instance": "authelia-lab",
-          "collected_at": "2026-12-17T14:47:24.545474+00:00",
+          "collected_at": "2026-12-26T17:15:16.547963+00:00",
           "level": "bypass",
           "requires_mfa": false,
           "rule_index": 0
+        }
+      },
+      {
+        "id": "authelia:authelia-lab:all-users:all",
+        "kinds": [
+          "Authelia_Group"
+        ],
+        "properties": {
+          "name": "All users",
+          "source": "authelia",
+          "instance": "authelia-lab",
+          "collected_at": "2026-12-26T17:15:16.547963+00:00",
+          "synthetic": true
         }
       },
       {
@@ -146,7 +163,7 @@
           "name": "rule_1",
           "source": "authelia",
           "instance": "authelia-lab",
-          "collected_at": "2026-12-17T14:47:24.545474+00:00",
+          "collected_at": "2026-12-26T17:15:16.547963+00:00",
           "level": "one_factor",
           "requires_mfa": false,
           "rule_index": 1
@@ -161,7 +178,7 @@
           "name": "rule_2",
           "source": "authelia",
           "instance": "authelia-lab",
-          "collected_at": "2026-12-17T14:47:24.545474+00:00",
+          "collected_at": "2026-12-26T17:15:16.547963+00:00",
           "level": "one_factor",
           "requires_mfa": false,
           "rule_index": 2
@@ -176,7 +193,7 @@
           "name": "rule_3",
           "source": "authelia",
           "instance": "authelia-lab",
-          "collected_at": "2026-12-17T14:47:24.545474+00:00",
+          "collected_at": "2026-12-26T17:15:16.547963+00:00",
           "level": "two_factor",
           "requires_mfa": true,
           "rule_index": 3
@@ -243,6 +260,47 @@
         }
       },
       {
+        "kind": "Authelia_MemberOf",
+        "start": {
+          "value": "authelia:authelia-lab:user:alice",
+          "match_by": "id"
+        },
+        "end": {
+          "value": "authelia:authelia-lab:all-users:all",
+          "match_by": "id"
+        }
+      },
+      {
+        "kind": "Authelia_MemberOf",
+        "start": {
+          "value": "authelia:authelia-lab:user:bob",
+          "match_by": "id"
+        },
+        "end": {
+          "value": "authelia:authelia-lab:all-users:all",
+          "match_by": "id"
+        }
+      },
+      {
+        "kind": "Authelia_CanAccess",
+        "start": {
+          "value": "authelia:authelia-lab:all-users:all",
+          "match_by": "id"
+        },
+        "end": {
+          "value": "authelia:authelia-lab:app:public.lab.local",
+          "match_by": "id"
+        },
+        "properties": {
+          "policy": "bypass",
+          "rule_index": 0,
+          "rule_indexes": [
+            0
+          ],
+          "conditional": false
+        }
+      },
+      {
         "kind": "Authelia_ProtectedBy",
         "start": {
           "value": "authelia:authelia-lab:policy:rule_1",
@@ -268,7 +326,11 @@
         },
         "properties": {
           "policy": "one_factor",
-          "rule_index": 1
+          "rule_index": 1,
+          "rule_indexes": [
+            1
+          ],
+          "conditional": false
         }
       },
       {
@@ -297,7 +359,11 @@
         },
         "properties": {
           "policy": "one_factor",
-          "rule_index": 2
+          "rule_index": 2,
+          "rule_indexes": [
+            2
+          ],
+          "conditional": false
         }
       },
       {
@@ -326,7 +392,11 @@
         },
         "properties": {
           "policy": "two_factor",
-          "rule_index": 3
+          "rule_index": 3,
+          "rule_indexes": [
+            3
+          ],
+          "conditional": false
         }
       }
     ]

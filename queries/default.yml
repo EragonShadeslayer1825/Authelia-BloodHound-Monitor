@@ -1,18 +1,21 @@
 queries:
-  - name: Disabled users still in groups
+  - id: disabled-users-in-groups
+    name: Disabled users still in groups
     severity: medium
     remediation: Remove the disabled account from its groups.
     cypher: |
       MATCH p=(:Authelia_StaleUser)-[:Authelia_MemberOf]->(:Authelia_Group)
       RETURN p
-  - name: Applications without MFA
+  - id: apps-without-mfa
+    name: Applications without MFA
     severity: high
     remediation: Use two_factor for this application if it is sensitive.
     cypher: |
       MATCH p=(r:Authelia_Policy)-[:Authelia_ProtectedBy]->(:Authelia_Application)
       WHERE r.requires_mfa = false AND r.level <> 'deny'
       RETURN p
-  - name: Members of admin groups
+  - id: admin-group-members
+    name: Members of admin groups
     severity: medium
     remediation: Check that every member still needs admin access.
     cypher: |

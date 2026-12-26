@@ -5,22 +5,24 @@
 """
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 
-from app.bloodhound.client import BloodHoundClient
+from app.bloodhound.client import BloodHoundClient, load_env
 from app.collectors.authelia_file_collector import collect_authelia_data
 from app.opengraph.mapper import map_to_opengraph
 from app.opengraph.validator import validate_opengraph
 
 
 def main(argv: list[str] | None = None) -> int:
-    cfg = Path("lab/authelia/config")
+    load_env()
+    cfg = Path(os.environ.get("AUTHELIA_CONFIG_DIR", "lab/authelia/config"))
     p = argparse.ArgumentParser(prog="python -m app.upload_graph")
     p.add_argument("--config", type=Path, default=cfg / "configuration.yml")
     p.add_argument("--users-database", type=Path, default=cfg / "users_database.yml")
-    p.add_argument("--instance-id", default="authelia-lab")
-    p.add_argument("--url", default="http://localhost:8080")
+    p.add_argument("--instance-id", default=os.environ.get("AUTHELIA_INSTANCE_ID", "authelia-lab"))
+    p.add_argument("--url", default=os.environ.get("BLOODHOUND_URL", "http://localhost:8080"))
     p.add_argument("--output", type=Path, default=Path("output/opengraph.json"))
     p.add_argument("--dry-run", action="store_true")
     args = p.parse_args(argv)

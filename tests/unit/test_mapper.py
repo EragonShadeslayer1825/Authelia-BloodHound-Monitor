@@ -88,3 +88,50 @@ def test_two_instances_never_share_ids():
     a.instance_id, b.instance_id = "one", "two"
     ids = [{n["id"] for n in map_to_opengraph(x)[0]["graph"]["nodes"]} for x in (a, b)]
     assert not ids[0] & ids[1]
+
+
+def _access(rules, users):
+    d = AutheliaData(instance_id="t", default_policy="deny", users=users,
+                     applications=[Application("a.x")], access_rules=rules)
+    p, _ = map_to_opengraph(d)
+    validate_opengraph(p)
+    return {e["start"]["value"].split(":", 2)[2]: e["properties"]
+            for e in p["graph"]["edges"] if e["kind"] == "Authelia_CanAccess"}
+
+
+def _rule(i, policy, *subjects, domain="a.x", **kw):
+    return AccessRule(i, [domain], policy, [[s] for s in subjects], **kw)
+
+
+BOB_EVE = [User("bob", groups=["dev"]), User("eve", groups=["dev", "interns"])]
+
+
+def test_earlier_deny_beats_later_allow():
+    rules = [_rule(0, "deny", "group:dev"), _rule(1, "one_factor", "group:dev")]
+    assert _access(rules, BOB_EVE) == {}
+
+
+def test_allow_before_deny_still_grants():
+    rules = [_rule(0, "one_factor", "group:dev"), _rule(1, "deny", "group:dev")]
+    assert set(_access(rules, BOB_EVE)) == {"group:dev"}
+
+
+def test_partial_deny_gives_arrows_only_to_unblocked_members():
+    rules = [_rule(0, "deny", "group:interns"), _rule(1, "one_factor", "group:dev")]
+    assert set(_access(rules, BOB_EVE)) == {"user:bob"}
+
+
+def test_partial_deny_on_rule_naming_nobody():
+    rules = [_rule(0, "deny", "user:eve"), _rule(1, "one_factor")]
+    assert set(_access(rules, BOB_EVE)) == {"user:bob"}
+
+
+def test_wildcard_deny_blocks_literal_domain():
+    rules = [_rule(0, "deny", domain="*.x"), _rule(1, "one_factor", "group:dev")]
+    assert _access(rules, BOB_EVE) == {}
+
+
+def test_limited_deny_marks_access_conditional():
+    rules = [_rule(0, "deny", "group:dev", networks=["10.0.0.0/8"]),
+             _rule(1, "one_factor", "group:dev")]
+    assert _access(rules, BOB_EVE)["group:dev"]["conditional"] is True

@@ -1,5 +1,6 @@
 """Map canonical AutheliaData -> BloodHound OpenGraph JSON (deterministic IDs)."""
 import json
+import re
 from pathlib import Path
 from typing import Any
 
@@ -10,6 +11,28 @@ MFA_LEVELS = {"two_factor"}
 
 def _nid(inst: str, kind: str, key: str) -> str:
     return f"authelia:{inst}:{kind}:{key}"
+
+
+CONDITIONS = ("resources", "networks", "methods", "query")
+
+
+def _covers_domain(rule, domain: str) -> bool:
+    for d in rule.domains:
+        if d == domain or (d.startswith("*.") and domain.endswith(d[1:])):
+            return True
+    for pattern in rule.domain_regex:
+        try:
+            if re.search(pattern, domain):
+                return True
+        except re.error:
+            return True  # cannot evaluate: assume it may block
+    return False
+
+
+def _matches(rule, name: str, groups: list[str]) -> bool:
+    """Does the rule's subject list (outer OR, inner AND) match this user?"""
+    have = {f"user:{name}"} | {f"group:{g}" for g in groups}
+    return not rule.subjects or any(set(a) <= have for a in rule.subjects)
 
 
 def map_to_opengraph(data: AutheliaData) -> tuple[dict[str, Any], list[str]]:
@@ -37,6 +60,44 @@ def map_to_opengraph(data: AutheliaData) -> tuple[dict[str, Any], list[str]]:
             "start": {"value": s, "match_by": "id"},
             "end": {"value": e, "match_by": "id"},
             **({"properties": props} if props else {})})
+
+    def grant(kind: str, name: str, domain: str, rule, conditions) -> None:
+        """Add CanAccess unless an earlier deny rule wins (first match wins).
+
+        kind is "user", "group" or "all". If a deny blocks only some members
+        of a group, the others get their own arrow and the group gets none.
+        """
+        denies = [r for r in data.access_rules
+                  if r.index < rule.index and r.policy == "deny"
+                  and _covers_domain(r, domain)]
+        # A limited deny blocks only some requests: mark, do not remove.
+        hard = [r for r in denies if not any(getattr(r, c) for c in CONDITIONS)
+                and not r.domain_regex]
+        if len(hard) < len(denies):
+            conditions = conditions + ["earlier_deny"]
+        aid = _nid(inst, "app", domain)
+
+        if kind == "user":
+            groups = next((u.groups for u in data.users if u.username == name), [])
+            if not any(_matches(r, name, groups) for r in hard):
+                access(node("Authelia_User", name, name), aid, rule, conditions)
+            return
+
+        # Does a deny cover the whole group (or everybody)?
+        if any(not r.subjects or (kind == "group" and [f"group:{name}"] in r.subjects)
+               for r in hard):
+            return
+        members = [u for u in data.users
+                   if (not u.disabled if kind == "all" else name in u.groups)]
+        allowed = [u for u in members
+                   if not any(_matches(r, u.username, u.groups) for r in hard)]
+        if len(allowed) == len(members):
+            sid = all_users() if kind == "all" else node("Authelia_Group", name, name)
+            access(sid, aid, rule, conditions)
+            return
+        for u in allowed:
+            access(node("Authelia_User", u.username, u.username), aid, rule,
+                   conditions)
 
     def access(sid: str, aid: str, rule, conditions: list[str]) -> None:
         key = ("Authelia_CanAccess", sid, aid)
@@ -90,28 +151,25 @@ def map_to_opengraph(data: AutheliaData) -> tuple[dict[str, Any], list[str]]:
         pname = f"rule_{r.index}"
         pid = node("Authelia_Policy", pname, pname, level=r.policy,
                    requires_mfa=r.policy in MFA_LEVELS, rule_index=r.index)
-        conditions = [n for n in ("resources", "networks", "methods", "query")
-                      if getattr(r, n)]
+        conditions = [n for n in CONDITIONS if getattr(r, n)]
         for d in r.domains:
             aid = node("Authelia_Application", d, d, is_wildcard="*" in d)
             edge("Authelia_ProtectedBy", pid, aid, rule_index=r.index)
             if r.policy == "deny":
                 continue
             if not r.subjects:
-                access(all_users(), aid, r, conditions)
+                grant("all", "", d, r, conditions)
             for and_group in r.subjects:
                 if len(and_group) != 1:
                     warnings.append(f"rule {r.index}: AND-subject {and_group} skipped")
                     continue
                 kind, _, val = and_group[0].partition(":")
-                if kind == "group":
-                    sid = node("Authelia_Group", val, val)
-                elif kind == "user":
-                    sid = node("Authelia_User", val, val)
-                else:
+                if kind not in ("group", "user"):
                     warnings.append(f"rule {r.index}: unknown subject {and_group[0]!r}")
                     continue
-                access(sid, aid, r, conditions)
+                if kind == "group":
+                    node("Authelia_Group", val, val)
+                grant(kind, val, d, r, conditions)
         if r.domain_regex:
             warnings.append(f"rule {r.index}: domain_regex not mapped")
 
