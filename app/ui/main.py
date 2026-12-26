@@ -10,17 +10,21 @@ import os
 import secrets
 import sys
 import time
+from pathlib import Path
 
 import uvicorn
 from fastapi import FastAPI, Form, HTTPException, Request
-from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+from fastapi.responses import (HTMLResponse, JSONResponse, PlainTextResponse,
+                               RedirectResponse)
 from jinja2 import DictLoader, Environment
 from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 from starlette.middleware.sessions import SessionMiddleware
 
-from app.bloodhound.client import load_env
+from app.bloodhound.client import BloodHoundClient, load_env
 from app.findings.store import Alert, Finding, QueryRun, open_database
+from app.queries import all_queries, import_yaml
+from app.ui.query_routes import add_query_routes
 from app.ui.templates import TEMPLATES
 
 SEVERITIES = ["critical", "high", "medium", "low"]
@@ -29,7 +33,13 @@ MAX_FAILURES, WINDOW = 5, 300  # login attempts per address, per 5 minutes
 PAGE = 50
 
 
-def create_app(password: str, database_url: str | None = None) -> FastAPI:
+def _bloodhound() -> BloodHoundClient:
+    return BloodHoundClient.from_env(
+        os.environ.get("BLOODHOUND_URL", "http://localhost:8080"))
+
+
+def create_app(password: str, database_url: str | None = None,
+               client_factory=_bloodhound) -> FastAPI:
     if len(password) < 12:
         raise ValueError("UI_PASSWORD must be at least 12 characters")
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
@@ -160,6 +170,7 @@ def create_app(password: str, database_url: str | None = None) -> FastAPI:
             s.commit()
         return RedirectResponse(f"/findings/{finding_id}", 303)
 
+    add_query_routes(app, engine, page, login_needed, check_csrf, client_factory)
     return app
 
 
@@ -169,4 +180,8 @@ if __name__ == "__main__":
         application = create_app(os.environ.get("UI_PASSWORD", ""))
     except ValueError as exc:
         sys.exit(str(exc))
+    seed = Path("queries/default.yml")
+    with Session(open_database()) as s:
+        if seed.is_file() and not all_queries(s):
+            import_yaml(s, seed.read_text(encoding="utf-8"))
     uvicorn.run(application, host=os.environ.get("UI_HOST", "127.0.0.1"), port=8000)

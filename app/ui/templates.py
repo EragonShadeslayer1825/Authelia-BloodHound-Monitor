@@ -7,9 +7,9 @@ body{font-family:system-ui,sans-serif;max-width:60rem;margin:auto;padding:1rem}
 nav{display:flex;gap:1rem;align-items:center;margin-bottom:1rem}
 table{border-collapse:collapse;width:100%}td,th{border-bottom:1px solid #ccc;padding:.4rem;text-align:left}
 .cards{display:flex;gap:1rem;flex-wrap:wrap}.card{border:1px solid #ccc;border-radius:6px;padding:.8rem 1.5rem}
-form.inline{display:inline}pre{background:#f4f4f4;padding:.8rem;overflow:auto}.error{color:#b00020}
+form.inline{display:inline}textarea{width:100%;font-family:monospace}.ok{color:#176b2c}pre{background:#f4f4f4;padding:.8rem;overflow:auto}.error{color:#b00020}
 </style></head><body>
-{% if signed_in %}<nav><a href="/">Dashboard</a><a href="/findings">Findings</a>
+{% if signed_in %}<nav><a href="/">Dashboard</a><a href="/findings">Findings</a><a href="/queries">Queries</a>
 <form class="inline" method="post" action="/logout"><input type="hidden" name="csrf" value="{{csrf}}">
 <button>Log out</button></form></nav>{% endif %}
 {% block body %}{% endblock %}</body></html>"""
@@ -63,3 +63,41 @@ TEMPLATES = {
 <p>A finding marked resolved reopens if the next run still finds it.</p>
 <h2>Raw result</h2><pre>{{raw}}</pre>"""),
 }
+
+TEMPLATES["queries"] = _page("""<h1>Queries</h1><p><a href="/queries/new">Add query</a> |
+<a href="/queries/export">Export YAML</a></p>{% if message %}<p class="ok">{{message}}</p>{% endif %}
+{% if error %}<p class="error">{{error}}</p>{% endif %}
+<table><tr><th>Name</th><th>Severity</th><th>Enabled</th><th>Alerts</th><th>Last run</th></tr>
+{% for q in rows %}<tr><td><a href="/queries/{{q.id}}">{{q.name}}</a></td><td>{{q.severity}}</td>
+<td><form class="inline" method="post" action="/queries/{{q.id}}/toggle">
+<input type="hidden" name="csrf" value="{{csrf}}"><button>{{'on' if q.enabled else 'off'}}</button></form></td>
+<td>{{'yes' if q.alerting else 'no'}}</td><td>{% set r = runs.get(q.id) %}
+{% if not r %}never{% elif r.ok %}{{r.rows}} rows{% else %}<span class="error">failed</span>{% endif %}</td></tr>
+{% else %}<tr><td colspan="5">No saved queries yet. Run the worker once, or import below.</td></tr>{% endfor %}</table>
+<h2>Import YAML</h2><form method="post" action="/queries/import">
+<input type="hidden" name="csrf" value="{{csrf}}"><textarea name="text" rows="8" required></textarea>
+<button>Import</button></form>""")
+
+TEMPLATES["query"] = _page("""<h1>{{'New query' if new else q.name}}</h1>
+{% if error %}<p class="error">{{error}}</p>{% endif %}
+<form method="post" action="/queries/save"><input type="hidden" name="csrf" value="{{csrf}}">
+<input type="hidden" name="new" value="{{'1' if new else ''}}">
+<p><label>ID <input name="id" value="{{q.id}}" required {{'' if new else 'readonly'}}></label></p>
+<p><label>Name <input name="name" value="{{q.name}}" required size="50"></label></p>
+<p><label>Description <input name="description" value="{{q.description}}" size="60"></label></p>
+<p><label>Severity <select name="severity">{% for s in severities %}
+<option {{'selected' if s == q.severity}}>{{s}}</option>{% endfor %}</select></label></p>
+<p><label>Cypher (return paths or nodes, not tables)<textarea name="cypher" rows="8" required>{{q.cypher}}</textarea></label></p>
+<p><label>Remediation <input name="remediation" value="{{q.remediation}}" size="60"></label></p>
+<p><label>Tags (comma separated) <input name="tags" value="{{q.tags|join(', ')}}"></label></p>
+<p><label>Owner <input name="owner" value="{{q.owner}}"></label></p>
+<p><label>Result limit <input type="number" name="result_limit" value="{{q.result_limit}}" min="1" max="5000"></label></p>
+<p><label><input type="checkbox" name="enabled" {{'checked' if q.enabled}}> Enabled</label>
+<label><input type="checkbox" name="alerting" {{'checked' if q.alerting}}> Slack alerts</label></p>
+<button>Save</button> <button formaction="/queries/test">Test without saving</button></form>
+{% if found is not none %}<h2>Test result: {{found|length}} rows</h2><ul>
+{% for line in found[:50] %}<li>{{line}}</li>{% endfor %}</ul>{% endif %}
+{% if not new %}<h2>Delete</h2><form method="post" action="/queries/{{q.id}}/delete">
+<input type="hidden" name="csrf" value="{{csrf}}">
+<label><input type="checkbox" name="confirm" required> Delete this query and resolve its findings</label>
+<button>Delete</button></form>{% endif %}""")

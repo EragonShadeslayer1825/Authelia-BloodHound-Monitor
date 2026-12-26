@@ -50,6 +50,25 @@ class QueryRun(Base):
     error: Mapped[str] = mapped_column(default="")
 
 
+class Query(Base):
+    __tablename__ = "queries"
+
+    id: Mapped[str] = mapped_column(String(100), primary_key=True)
+    name: Mapped[str] = mapped_column(String(200))
+    description: Mapped[str] = mapped_column(default="")
+    cypher: Mapped[str]
+    severity: Mapped[str] = mapped_column(String(20))
+    remediation: Mapped[str] = mapped_column(default="")
+    owner: Mapped[str] = mapped_column(default="")
+    tags: Mapped[list] = mapped_column(JSON, default=list)
+    result_limit: Mapped[int] = mapped_column(default=500)
+    enabled: Mapped[bool] = mapped_column(default=True)
+    alerting: Mapped[bool] = mapped_column(default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now,
+                                                 onupdate=_now)
+
+
 class Alert(Base):
     """Slack delivery state, one per finding."""
 
@@ -109,8 +128,12 @@ def dedupe_key(query_id: str, row: dict) -> str:
     return hashlib.sha256(text.encode()).hexdigest()
 
 
-def record_success(session: Session, query: dict, result: dict) -> dict[str, list[str]]:
-    """Apply one successful, complete run. Returns what changed."""
+def record_success(session: Session, query: dict, result: dict,
+                   complete: bool = True) -> dict[str, list[str]]:
+    """Apply one successful run. Returns what changed.
+
+    A run cut off by the result limit (complete=False) resolves nothing.
+    """
     qid = query["id"]
     existing = {f.dedupe_key: f for f in
                 session.scalars(select(Finding).where(Finding.query_id == qid))}
@@ -127,18 +150,20 @@ def record_success(session: Session, query: dict, result: dict) -> dict[str, lis
                 remediation=query.get("remediation", ""))
             session.add(f)
             session.flush()  # assigns f.id
-            _queue_alert(session, f.id)
+            if query.get("alerting", True):
+                _queue_alert(session, f.id)
             changes["new"].append(summary)
             continue
         if f.status == "resolved":
             f.status = "open"
             changes["reopened"].append(summary)
-            _queue_alert(session, f.id)
+            if query.get("alerting", True):
+                _queue_alert(session, f.id)
         f.last_seen, f.occurrence_count = now, f.occurrence_count + 1
         f.summary, f.query_name, f.severity = summary, query["name"], query["severity"]
         f.remediation = query.get("remediation", "")
 
-    for key, f in existing.items():
+    for key, f in existing.items() if complete else ():
         if key not in current and f.status in ("open", "acknowledged"):
             f.status = "resolved"
             changes["resolved"].append(f.summary)

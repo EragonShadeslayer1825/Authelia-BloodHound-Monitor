@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session
 from app.findings.store import Finding, QueryRun, open_database
 from app.run_queries import HAS_DATA, run
 
-Q = {"id": "q1", "name": "Q", "severity": "high", "cypher": "Q", "remediation": "fix"}
+Q = {"id": "q1", "name": "Q", "severity": "high", "cypher": "MATCH (n) RETURN n", "remediation": "fix"}
 EMPTY = {"nodes": {}, "edges": []}
 
 
