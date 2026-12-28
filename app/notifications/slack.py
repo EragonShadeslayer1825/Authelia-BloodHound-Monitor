@@ -112,8 +112,13 @@ def send_pending(session: Session, webhook: str | None, bloodhound_url: str,
     if not webhook:
         print(f"Slack not configured; {len(pending)} alert(s) waiting.")
         return 0
+    order = ["critical", "high", "medium", "low"]
+    pending = sorted(pending, key=lambda x: (order.index(x[1].severity)
+                                             if x[1].severity in order else 4, x[1].id))
+    cap = max(int(os.environ.get("SLACK_MAX_ALERTS") or 20), 1)
+    rest = pending[cap - 1:] if len(pending) > cap else []
     sent = 0
-    for alert, finding in pending:
+    for alert, finding in pending[:len(pending) - len(rest)]:
         query = session.get(Query, finding.query_id)
         text = message(finding, bloodhound_url, query.description if query else "",
                        query.cypher if query else "")
@@ -127,6 +132,22 @@ def send_pending(session: Session, webhook: str | None, bloodhound_url: str,
         event("slack_alert", 40 if error else 20, finding=finding.id, status=alert.status)
         session.commit()  # record each send, so a crash does not repeat it
         sleep(1)  # webhooks allow about one message per second
+    if rest:  # one digest instead of flooding the channel
+        base = os.environ.get("APP_BASE_URL", "http://localhost:8000").rstrip("/")
+        lines = [f":rotating_light: *{len(rest)} more BloodHound findings*"]
+        lines += [f"{escape(f.severity)}: {escape(f.query_name)}: {escape(f.summary)[:150]} "
+                  f"({base}/findings/{f.id})" for _, f in rest[:20]]
+        lines.append(f"All findings: {base}/findings?status=open")
+        error = post(webhook, "\n".join(lines), sleep=sleep)
+        for alert, _ in rest:
+            alert.attempts += 1
+            alert.error = error
+            alert.status = "failed" if error else "sent"
+            if not error:
+                alert.sent_at = datetime.now(timezone.utc)
+                sent += 1
+        event("slack_digest", 40 if error else 20, findings=len(rest), ok=not error)
+        session.commit()
     print(f"Slack: {sent} sent, {len(pending) - sent} failed.")
     return sent
 

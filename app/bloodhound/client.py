@@ -17,7 +17,12 @@ from app.log import event
 def load_env(path: Path = Path(".env")) -> None:
     """Read KEY=value lines, tolerating spaces around '='."""
     if path.is_file():
-        for line in path.read_text(encoding="utf-8-sig").splitlines():
+        try:
+            content = path.read_text(encoding="utf-8-sig")
+        except PermissionError:
+            raise SystemExit("Cannot read .env. On Linux run: "
+                             "sudo chgrp 10001 .env && chmod 640 .env") from None
+        for line in content.splitlines():
             key, sep, value = line.partition("=")
             if sep and value.strip() and not key.strip().startswith("#"):
                 os.environ.setdefault(key.strip(), value.strip().strip("\"'"))

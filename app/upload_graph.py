@@ -43,7 +43,10 @@ def main(argv: list[str] | None = None) -> int:
         if os.environ.get("AUTHELIA_MODE") == "api" and base:
             api = collect_api(base)
             event("authelia_api", healthy=api["healthy"], scopes=len(api["oidc_scopes"]))
-        data = collect_authelia_data(args.config, args.users_database,
+        extra = os.environ.get("AUTHELIA_EXTRA_CONFIGS", "")
+        configs = [args.config] + [args.config.parent / n.strip()
+                                   for n in extra.split(",") if n.strip()]
+        data = collect_authelia_data(configs, args.users_database,
                                      args.instance_id,
                                      allowed_root=args.config.resolve().parent)
         STATS["collected"] = True

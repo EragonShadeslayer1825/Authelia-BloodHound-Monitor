@@ -57,7 +57,14 @@ and `users_database.yml`. It is mounted read only. Without it the sample is used
 Password hashes and client secrets are not collected. On Linux the files must be
 readable by user ID 10001.
 
+Split configuration: list extra files in `AUTHELIA_EXTRA_CONFIGS`. On Linux,
+run `sudo chgrp 10001 .env && chmod 640 .env`. The lab Authelia compose file
+needs your own `lab/authelia/config/` (not committed, it holds secrets).
+
 ## BloodHound setup
+On native Linux the lab BloodHound listens on `127.0.0.1`, which containers
+cannot reach. Set `BLOODHOUND_HOST=172.17.0.1` for the lab and point
+`BLOODHOUND_DOCKER_URL` at your host.
 1. Start BloodHound CE and sign in.
 2. Create an API token for a dedicated user (profile → API key management).
 3. Put the ID and key in `BLOODHOUND_TOKEN_ID` and `BLOODHOUND_TOKEN_KEY`.
@@ -135,7 +142,7 @@ Migrations run on start.
 ## Known limitations
 - Users and groups come from files; API mode only adds health and OIDC metadata.
 - Networks, methods, resources and query conditions are marked, not evaluated.
-  AND subjects are skipped with a warning; regex domains are not mapped.
+  `domain_regex` is matched only against domains named elsewhere in the rules.
 - One UI password; no roles.
 - A plain worker loop is used instead of APScheduler.
 - MFA methods are those enabled in configuration, not what each user enrolled.

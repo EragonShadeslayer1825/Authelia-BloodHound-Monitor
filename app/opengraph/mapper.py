@@ -4,6 +4,7 @@ import json
 import re
 from collections import Counter
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 from app.models.canonical import AccessRule, AutheliaData
@@ -31,8 +32,28 @@ def _covers_domain(rule, domain: str) -> bool:
     return False
 
 
+def _regex_hit(rule, domain: str) -> bool:
+    """True only when certain: named groups such as (?P<User>) depend on the visitor."""
+    if "*" in domain:
+        return False
+    for pattern in rule.domain_regex:
+        try:
+            if "(?P<" not in pattern and re.search(pattern, domain):
+                return True
+        except re.error:
+            pass
+    return False
+
+
+def _regex_matches(pattern: str, domains: list[str]) -> list[str]:
+    try:
+        return [d for d in domains if "*" not in d and re.search(pattern, d)]
+    except re.error:
+        return []
+
+
 def _literal_covers(rule, domain: str) -> bool:
-    return any(d == domain or (d.startswith("*.") and domain.endswith(d[1:]))
+    return _regex_hit(rule, domain) or any(d == domain or (d.startswith("*.") and domain.endswith(d[1:]))
                for d in rule.domains)
 
 
@@ -105,7 +126,7 @@ def map_to_opengraph(data: AutheliaData, sensitive: set[str] | frozenset = froze
                   and _covers_domain(r, domain)]
         # A limited deny blocks only some requests: mark, do not remove.
         hard = [r for r in denies if not any(getattr(r, c) for c in CONDITIONS)
-                and not r.domain_regex]
+                and _literal_covers(r, domain)]
         if len(hard) < len(denies):
             conditions = conditions + ["earlier_deny"]
         aid = _nid(inst, "app", domain)
@@ -184,6 +205,7 @@ def map_to_opengraph(data: AutheliaData, sensitive: set[str] | frozenset = froze
         for m in data.mfa_methods or ["any"]:
             edge("Authelia_RequiresMFA", pid, node("Authelia_MFAMethod", m, m))
 
+    known = sorted({d for r in data.access_rules for d in r.domains})
     for r in data.access_rules:
         key = policy_key(r)
         while _nid(inst, "policy", key) in nodes:  # identical duplicate rule
@@ -200,7 +222,15 @@ def map_to_opengraph(data: AutheliaData, sensitive: set[str] | frozenset = froze
                 elif kind == "user":
                     edge("Authelia_AppliesTo", pid, node("Authelia_User", val, val))
         conditions = [n for n in CONDITIONS if getattr(r, n)]
-        for d in r.domains:
+        matched: list[str] = []
+        for pattern in r.domain_regex:
+            hits = _regex_matches(pattern, known)
+            if not hits:
+                warnings.append(f"rule {r.index}: domain_regex {pattern!r} matched no known domain")
+            matched += hits
+        if any("(?P<" in pattern for pattern in r.domain_regex):
+            conditions = conditions + ["domain_regex_group"]
+        for d in dict.fromkeys([*r.domains, *matched]):
             aid = node("Authelia_Application", d, d, is_wildcard="*" in d,
                        **({"sensitivity": "high"} if d in sensitive else {}))
             edge("Authelia_AppliesTo", pid, aid)
@@ -213,7 +243,13 @@ def map_to_opengraph(data: AutheliaData, sensitive: set[str] | frozenset = froze
                 grant("all", "", d, r, conditions)
             for and_group in r.subjects:
                 if len(and_group) != 1:
-                    warnings.append(f"rule {r.index}: AND-subject {and_group} skipped")
+                    if not all(s.startswith(("user:", "group:")) for s in and_group):
+                        warnings.append(f"rule {r.index}: AND-subject {and_group} skipped")
+                        continue
+                    for u in data.users:  # grant only users who satisfy every part
+                        have = {f"user:{u.username}"} | {f"group:{g}" for g in u.groups}
+                        if set(and_group) <= have:
+                            grant("user", u.username, d, r, conditions)
                     continue
                 kind, _, val = and_group[0].partition(":")
                 if kind not in ("group", "user"):
@@ -222,8 +258,6 @@ def map_to_opengraph(data: AutheliaData, sensitive: set[str] | frozenset = froze
                 if kind == "group":
                     node("Authelia_Group", val, val)
                 grant(kind, val, d, r, conditions)
-        if r.domain_regex:
-            warnings.append(f"rule {r.index}: domain_regex not mapped")
 
     # Requests that no rule matches fall through to the default policy.
     if data.default_policy != "deny":
@@ -245,14 +279,40 @@ def map_to_opengraph(data: AutheliaData, sensitive: set[str] | frozenset = froze
 
     for c in data.oidc_clients:
         cid = node("Authelia_OIDCClient", c.client_id, c.client_id,
-                   redirect_uris=c.redirect_uris, scopes=c.scopes)
+                   redirect_uris=c.redirect_uris, scopes=c.scopes,
+                   authorization_policy=c.authorization_policy)
+        if c.default_policy == "unknown":
+            warnings.append(f"client {c.client_id}: unknown authorization_policy")
+        elif not c.rules:
+            if c.default_policy != "deny":
+                edge("Authelia_CanAccess", all_users(), cid, policy=c.default_policy,
+                     conditional=False)
+        else:
+            for u in data.users:
+                if u.disabled:
+                    continue
+                decision, maybe = c.default_policy, ""
+                for rule in c.rules:  # first match wins
+                    if not _matches(SimpleNamespace(subjects=rule["subjects"]),
+                                    u.username, u.groups):
+                        continue
+                    if rule["conditional"]:
+                        maybe = maybe or (rule["policy"] if rule["policy"] != "deny" else "")
+                        continue
+                    decision = rule["policy"]
+                    break
+                policy = decision if decision != "deny" else maybe
+                if policy:
+                    edge("Authelia_CanAccess", node("Authelia_User", u.username, u.username),
+                         cid, policy=policy, conditional=decision == "deny")
         for uri in c.redirect_uris:
             edge("Authelia_HasRedirectURI", cid, node("Authelia_RedirectURI", uri, uri))
         for scope in c.scopes:
             edge("Authelia_CanRequestScope", cid, node("Authelia_Scope", scope, scope))
 
     # Lets queries find broad groups without aggregation.
-    counts = Counter(s for k, s, _ in edges if k == "Authelia_CanAccess")
+    counts = Counter(s for k, s, e in edges
+                     if k == "Authelia_CanAccess" and e.startswith(f"authelia:{inst}:app:"))
     for nid, n in nodes.items():
         if n["kinds"][0] == "Authelia_Group":
             n["properties"]["app_count"] = counts[nid]

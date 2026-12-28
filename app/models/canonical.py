@@ -87,6 +87,9 @@ class OIDCClient:
     client_id: str
     redirect_uris: list[str] = field(default_factory=list)
     scopes: list[str] = field(default_factory=list)
+    authorization_policy: str = "two_factor"
+    default_policy: str = "two_factor"  # used when no rule matches
+    rules: list[dict[str, Any]] = field(default_factory=list)
 
 
 @dataclass

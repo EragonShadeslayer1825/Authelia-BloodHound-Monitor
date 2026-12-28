@@ -1,4 +1,4 @@
-# Copy to config.yml, mount it, and set CONFIG_FILE=/app/config.yml.
+# Copy to config.yml, mount it, and set CONFIG_FILE=/app/config/config.yml.
 # Environment variables override these. Secrets stay in the environment.
 app:
   base_url: "http://localhost:8000"

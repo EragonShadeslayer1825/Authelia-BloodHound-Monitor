@@ -52,10 +52,24 @@ def _resolve_safe(path: str | Path, allowed_root: str | Path | None) -> Path:
     return resolved
 
 
+def _merge(base: dict, extra: dict) -> dict:
+    for key, value in extra.items():
+        if isinstance(value, dict) and isinstance(base.get(key), dict):
+            _merge(base[key], value)
+        else:
+            base[key] = value
+    return base
+
+
 def _load_yaml(
     path: str | Path,
     allowed_root: str | Path | None = None,
 ) -> dict[str, Any]:
+    if isinstance(path, (list, tuple)):  # several configuration files
+        merged: dict[str, Any] = {}
+        for one in path:
+            _merge(merged, _load_yaml(one, allowed_root))
+        return merged
     resolved = _resolve_safe(path, allowed_root)
 
     try:
@@ -367,8 +381,25 @@ def load_oidc_clients(
                 f"OIDC client at index {index} has invalid client_id"
             )
 
+        name = raw.get("authorization_policy") or "two_factor"
+        custom = (oidc.get("authorization_policies") or {}).get(name)
+        rules = []
+        if name in ("one_factor", "two_factor"):
+            default = name
+        elif isinstance(custom, dict):
+            default = custom.get("default_policy") or "two_factor"
+            for rule in custom.get("rules") or []:
+                rules.append({"policy": rule.get("policy") or "two_factor",
+                              "subjects": _normalize_subjects(rule.get("subject")),
+                              "conditional": bool(rule.get("networks"))})
+        else:
+            default = "unknown"
+
         clients.append(
             OIDCClient(
+                authorization_policy=str(name),
+                default_policy=str(default),
+                rules=rules,
                 client_id=client_id,
                 redirect_uris=_string_list(
                     raw.get("redirect_uris"),

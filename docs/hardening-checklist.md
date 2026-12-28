@@ -1,7 +1,7 @@
 # Production hardening checklist
 
 - [ ] Strong, unique `DB_PASSWORD`, `UI_PASSWORD`, `UI_SECRET`
-- [ ] `.env` readable only by the operator; never committed
+- [ ] `.env` readable only by the operator and group 10001 (`chgrp 10001`, `chmod 640`); never committed
 - [ ] HTTPS reverse proxy for the UI, `UI_HTTPS=1`
 - [ ] HTTPS to BloodHound
 - [ ] Dedicated BloodHound user with the lowest role that works
