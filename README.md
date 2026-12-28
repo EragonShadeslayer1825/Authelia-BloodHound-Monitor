@@ -136,4 +136,4 @@ Migrations run on start.
 - One UI password; no roles.
 - Audit entries are printed to the logs, not stored in the database.
 - A plain worker loop is used instead of APScheduler.
-- No MFA method model (enrolled methods are not in the files read).
+- MFA methods are those enabled in configuration, not what each user enrolled.

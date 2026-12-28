@@ -1,30 +1,37 @@
-# Phase 3: OpenGraph mapper
+# OpenGraph mapper
 
 Code: `app/opengraph/mapper.py`. Run: `python -m app.upload_graph [--dry-run]`.
+IDs are `authelia:<instance>:<type>:<key>`.
 
 ## Nodes
-| Kind | ID |
+| Kind | type:key |
 |---|---|
-| Authelia_User | `authelia:<instance>:user:<name>` |
-| Authelia_StaleUser + Authelia_User | same ID; disabled user still in a group (red icon) |
-| Authelia_Group | `authelia:<instance>:group:<name>` |
-| Authelia_Group ("All users") | `authelia:<instance>:all-users:all` (synthetic, enabled users only) |
-| Authelia_Application | `authelia:<instance>:app:<domain>` |
-| Authelia_Policy | `authelia:<instance>:policy:rule_<n>` |
-| Authelia_OIDCClient | `authelia:<instance>:oidc-client:<id>` |
+| Authelia_User (+ Authelia_StaleUser if disabled and in a group) | `user:<name>` |
+| Authelia_Group (has `app_count`) | `group:<name>` |
+| Authelia_Group "All users" (synthetic) | `all-users:all` |
+| Authelia_Application (may have `sensitivity`) | `app:<domain>` |
+| Authelia_Policy (`level`, `requires_mfa`) | `policy:<hash of what it matches>` or `policy:default` |
+| Authelia_MFAMethod | `mfa:<method>` |
+| Authelia_AuthBackend | `auth-backend:<type>` |
+| Authelia_OIDCClient | `oidc-client:<id>` |
+| Authelia_RedirectURI | `redirect-uri:<uri>` |
+| Authelia_Scope | `scope:<name>` |
 
 ## Edges
-- `Authelia_MemberOf`: user -> group.
-- `Authelia_CanAccess`: user or group -> application. None for `deny` rules.
-  A rule with no subject (including `bypass`) points from "All users".
-  `conditional=true` when every matching rule is limited by resources, networks, methods or query.
-- `Authelia_ProtectedBy`: policy -> application.
+| Kind | From -> to |
+|---|---|
+| Authelia_MemberOf | User -> Group |
+| Authelia_CanAccess | User or Group -> Application |
+| Authelia_ProtectedBy | Policy -> Application (only rules that take effect) |
+| Authelia_AppliesTo | Policy -> User, Group, Application |
+| Authelia_RequiresMFA | Policy -> MFAMethod |
+| Authelia_HasRedirectURI | OIDCClient -> RedirectURI |
+| Authelia_CanRequestScope | OIDCClient -> Scope |
 
-## Known limitations
-- Rule order (first match wins) is NOT evaluated: an arrow can exist although an earlier rule blocks it.
-- `bypass` means no login at all; "All users" does not show anonymous visitors.
-- Rules with multi-part (AND) subjects and `domain_regex` are not mapped (the first is warned, as is the second).
-- A non-`deny` default policy is warned about, not mapped.
-- No `Authelia_RequiresMFA` edge (see `requires_mfa` on the policy node). No OIDC edges.
-- Disabled users keep their group arrows on purpose; filter with `u.disabled = false` for current access.
-- BloodHound may change the letter case of IDs and names on import.
+Earlier rules win: deny and shadowing are taken into account, and a non-deny
+default policy is mapped.
+
+## Limitations
+- Networks, methods, resources and query conditions mark access as conditional; they are not evaluated.
+- AND subjects do not create access edges (warned); regex domains are not mapped as applications.
+- `bypass` allows anonymous visitors, which "All users" does not show.

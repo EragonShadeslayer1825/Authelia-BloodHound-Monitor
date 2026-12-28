@@ -1,97 +1,75 @@
-﻿# Phase 2 Design: Authelia Collector
+# Design
 
-## Objective
-Collect Authelia configuration and convert it into a validated canonical
-representation for subsequent BloodHound OpenGraph mapping.
+## Goal
+Show who can reach which Authelia-protected application as a BloodHound graph,
+and alert on risky results.
 
 ## Architecture
-Authelia YAML files
-  -> Authelia File Collector
-  -> Canonical Data Model
-  -> Model Validation
-  -> Normalized JSON Export
+```mermaid
+flowchart LR
+  F[Authelia YAML, read only] --> C[File collector]
+  API[Authelia health + OIDC metadata, optional] --> W
+  W[Worker] --> C --> N[Canonical model] --> M[Mapper] --> V[Validator]
+  V --> BC[BloodHound client] --> BH[(BloodHound CE)]
+  W --> Q[Query runner] --> BH
+  Q --> DB[(PostgreSQL)]
+  DB --> S[Slack notifier]
+  U[Web UI, FastAPI + Jinja] --> DB
+  U --> BH
+```
 
-## File Collector
-Location: app/collectors/authelia_file_collector.py
+## Components
+| Component | Code | Responsibility |
+|---|---|---|
+| Collector | `app/collectors/` | Parse and check YAML; optional API check |
+| Canonical model | `app/models/canonical.py` | Source-independent entities |
+| Mapper, validator | `app/opengraph/` | Build and check the graph |
+| BloodHound client | `app/bloodhound/client.py` | HMAC auth, upload, Cypher |
+| Query and findings | `app/queries.py`, `app/run_queries.py`, `app/findings/` | Run, deduplicate, lifecycle |
+| Slack | `app/notifications/slack.py` | Alerts with retry |
+| Worker | `app/worker.py` | Sync and query timers |
+| UI | `app/ui/` | Dashboard, queries, findings, settings |
 
-Responsibilities:
-- Read Authelia YAML configuration and users database.
-- Validate input structures and field types.
-- Extract users and group memberships.
-- Extract access-control rules.
-- Extract OIDC client metadata.
-- Exclude password hashes and client secrets.
-- Construct the canonical data model.
+## Data flow
+1. Collect users, groups, rules, OIDC clients, backend types and enabled second factors.
+2. Map to OpenGraph and validate. An invalid graph is not uploaded.
+3. Remove old Authelia data (`BLOODHOUND_REPLACE`), upload, wait for ingestion.
+4. Run enabled queries, update findings, queue and send alerts.
 
-## Canonical Model
-Location: app/models/canonical.py
+## Error handling
+- Jobs are retried after 30 s and 120 s.
+- If sync fails, queries are skipped in that cycle.
+- A failed or truncated query, or a graph with no users, resolves no findings.
+- Slack failures are stored and retried; they do not stop detection.
+- If removing old data fails, a warning is logged and upload continues.
 
-Responsibilities:
-- Define normalized entities.
-- Provide consistent data structures.
-- Track schema version and collection metadata.
-- Validate canonical data before export.
+## Finding lifecycle
+New result: `open`. Missing from a complete run: `resolved`. Returns again:
+`open`, with a new alert. `acknowledged` stays while present.
+`false_positive` never changes. A finding marked resolved by hand reopens if the
+result is still there. Deduplication is by result row, or by starting node
+(`dedup: source`).
 
-## JSON Exporter
-Location: app/export_normalized.py
+## Database
+Findings, alerts, queries, query runs, job runs, settings and metrics.
+Alembic migrations run on start.
 
-Responsibilities:
-- Invoke the collector.
-- Validate the canonical model.
-- Serialize normalized JSON.
-- Create output directories.
-- Write output through a temporary file.
+## Security boundaries
+- Authelia files: read only, restricted to one folder; no hashes or client secrets kept.
+- Secrets: environment or `.env` only.
+- UI: password, CSRF tokens, rate limits, bound to localhost.
+- Cypher: keyword-based read-only check; a separate query token is supported.
+- BloodHound: HTTPS required unless on the same host.
 
-## Access-Control Representation
-Rules retain their original order and configured attributes:
-domains, domain_regex, policy, subjects, resources, networks,
-methods and query conditions.
+## Deployment
+Docker Compose: `db`, `app` (worker), `ui`. BloodHound and Authelia run separately.
 
-The collector does not evaluate the complete authorization decision.
-Rule interpretation must follow Authelia's documented semantics.
-
-## Error Handling
-Invalid YAML, missing files, unexpected structures, invalid user records,
-invalid policies, invalid OIDC structures, incorrect field types and
-invalid query conditions should cause collection to fail.
-
-## Security
-- Password hashes are not exported.
-- OIDC client secrets are not exported.
-- Only explicitly supported fields are collected.
-- Canonical data is validated before export.
-
-## Testing
-Unit tests cover:
-- User and access-rule collection.
-- Extended access-rule fields.
-- Domain-regex rules.
-- Invalid boolean values.
-- Invalid query conditions.
-- Canonical model validation.
-- Duplicate entity detection.
-- Malformed YAML.
-- Invalid user and OIDC structures.
-- Secret exclusion.
-- Missing files.
-- Nested output directory creation.
-
-## Known Limitations
-- Collection currently focuses on users, groups, access-control rules
-  and OIDC client metadata.
-- Not every Authelia configuration section is collected.
-- Full authorization evaluation is not implemented.
-- OpenGraph mapping and upload belong to subsequent phases.
-- Additional Authelia versions require further fixtures and tests.
-
-## Phase 2 Completion Criteria
-- [ ] Collector reads Authelia YAML inputs.
-- [ ] Canonical model is populated correctly.
-- [ ] Access-control fields are preserved.
-- [ ] Invalid input is rejected.
-- [ ] Sensitive values are excluded.
-- [ ] Canonical validation passes.
-- [ ] Normalized JSON export succeeds.
-- [ ] Unit tests pass.
-
-Output: validated normalized JSON ready for Phase 3 mapping.
+## Decisions and tradeoffs
+| Decision | Reason | Cost |
+|---|---|---|
+| File collection first | Required MVP; APIs do not expose the user database | API mode is only a health/metadata check |
+| Policy as a node | Keeps rule provenance | More nodes |
+| Policy ID hashes what a rule matches | Reordering keeps the ID | Editing a rule creates a new ID |
+| Plain worker loop | Simple, no overlapping runs | No cron-style schedules |
+| Server-rendered UI | Small, no frontend build | Basic interface |
+| One UI password | Simple for MVP | No roles or per-user audit |
