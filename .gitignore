@@ -24,3 +24,4 @@ lab/authelia/config/
 output/normalized-real.json
 *.zip
 data/
+config/config.yml

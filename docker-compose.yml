@@ -28,7 +28,8 @@ services:
       - "host.docker.internal:host-gateway"
     volumes:
       - ./.env:/app/.env:ro
-      - ./lab/authelia/config:/authelia:ro
+      - ${AUTHELIA_CONFIG_PATH:-./examples/authelia}:/authelia:ro
+      - ./config:/app/config:ro
 
   ui:
     build: .
@@ -50,6 +51,7 @@ services:
       - "127.0.0.1:8000:8000"
     volumes:
       - ./.env:/app/.env:ro
+      - ./config:/app/config:ro
 
 volumes:
   monitor-db:

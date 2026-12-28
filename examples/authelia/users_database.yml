@@ -1,0 +1,18 @@
+# Synthetic users. The password values are deliberately not real hashes.
+users:
+  alice:
+    displayname: Alice Example
+    password: not-a-real-hash
+    email: alice@example.com
+    groups: [admins, dev]
+  bob:
+    displayname: Bob Example
+    password: not-a-real-hash
+    email: bob@example.com
+    groups: [dev]
+  carol:
+    displayname: Carol Example
+    password: not-a-real-hash
+    email: carol@example.com
+    disabled: true
+    groups: [dev]
