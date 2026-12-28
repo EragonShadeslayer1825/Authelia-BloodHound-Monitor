@@ -64,13 +64,15 @@ readable by user ID 10001.
 
 The upload token needs a role that can upload and, for `BLOODHOUND_REPLACE`,
 delete graph data. Queries can use a separate, lower-privilege token.
-A remote BloodHound must use HTTPS (`BLOODHOUND_DOCKER_URL`).
+A remote BloodHound must use HTTPS (`BLOODHOUND_DOCKER_URL`, and set `BLOODHOUND_PUBLIC_URL` for links).
 
 ## Slack setup
 Create an Incoming Webhook at https://api.slack.com/apps, set
 `SLACK_WEBHOOK_URL`, then use **Settings → Test Slack**.
 
 ## Query authoring
+`id` is optional (made from the name). Settings saved in the UI override `.env`
+until cleared. The Authelia folder must stay inside the mounted folder.
 Add queries in the UI or import YAML:
 ```yaml
 queries:
@@ -114,7 +116,8 @@ Logs: `docker compose logs app ui`. Health: `/healthz`, `/readyz`.
 python -m pip install -r requirements-dev.txt
 python -m pytest -q
 ```
-`RUN_LIVE=1` also runs the default queries against your BloodHound.
+`RUN_LIVE=1` also uploads test data to your BloodHound (use a lab instance) and
+runs the default queries. `scripts/collect-evidence.ps1` saves the output.
 
 ## Production checklist
 See [docs/hardening-checklist.md](docs/hardening-checklist.md).
@@ -134,6 +137,5 @@ Migrations run on start.
 - Networks, methods, resources and query conditions are marked, not evaluated.
   AND subjects are skipped with a warning; regex domains are not mapped.
 - One UI password; no roles.
-- Audit entries are printed to the logs, not stored in the database.
 - A plain worker loop is used instead of APScheduler.
 - MFA methods are those enabled in configuration, not what each user enrolled.

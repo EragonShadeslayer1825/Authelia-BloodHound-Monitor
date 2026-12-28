@@ -24,4 +24,4 @@ def test_database_from_before_alembic_keeps_its_data(tmp_path):
         s.commit()
     with Session(open_database(url(tmp_path))) as s:
         assert s.query(Finding).one().summary == "kept"
-        assert s.execute(text("SELECT version_num FROM alembic_version")).scalar() == "0002"
+        assert s.execute(text("SELECT version_num FROM alembic_version")).scalar() == "0003"

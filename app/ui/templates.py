@@ -135,5 +135,16 @@ TEMPLATES["settings"] = _page("""<h1>Settings and health</h1>
 <label>Sync <input type="number" name="sync_minutes" min="1" max="1440" value="{{sync_minutes|int}}" required></label>
 <label>Queries <input type="number" name="query_minutes" min="1" max="1440" value="{{query_minutes|int}}" required></label>
 <button>Save</button></form>
-<h2>Configuration (set in .env or docker-compose.yml)</h2><table>
+<h2>Change configuration</h2><p>Leave a field empty to use the deployment value.</p>
+<form method="post" action="/settings/config"><input type="hidden" name="csrf" value="{{csrf}}">
+<p><label>Authelia folder <input name="authelia_dir" value="{{overrides.authelia_dir}}" size="50"></label></p>
+<p><label>BloodHound API URL <input name="bloodhound_url" value="{{overrides.bloodhound_url}}" size="50"></label></p>
+<p><label>BloodHound link URL <input name="bloodhound_public_url" value="{{overrides.bloodhound_public_url}}" size="50"></label></p>
+<p><label>Log level <select name="log_level"><option value="">Deployment value</option>{% for l in levels %}
+<option {{'selected' if l == overrides.log_level}}>{{l}}</option>{% endfor %}</select></label></p>
+<button>Save configuration</button></form>
+<h2>Audit log (last 20, UTC)</h2><table>
+{% for a in audits %}<tr><td>{{a.at.strftime('%Y-%m-%d %H:%M')}}</td><td>{{a.action}}</td><td>{{a.detail}}</td></tr>
+{% else %}<tr><td>None yet.</td></tr>{% endfor %}</table>
+<h2>Current configuration</h2><table>
 {% for name, value in config %}<tr><th>{{name}}</th><td>{{value}}</td></tr>{% endfor %}</table>""")

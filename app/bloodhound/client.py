@@ -165,6 +165,8 @@ class BloodHoundClient:
         if not r.ok:
             raise RuntimeError(f"query failed: {r.status_code} {r.text[:300]}")
         data = r.json().get("data") or {}
+        if data.get("literals"):  # never treat a table result as "nothing found"
+            raise RuntimeError("query returned table values; return paths or nodes only")
         return {"nodes": data.get("nodes") or {}, "edges": data.get("edges") or []}
 
     def set_icon(self, kind: str, name: str, color: str) -> None:

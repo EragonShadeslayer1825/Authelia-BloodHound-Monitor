@@ -19,6 +19,8 @@ def clean(raw: dict) -> dict:
     if not isinstance(raw, dict):
         raise ValueError("Each query must be a mapping")
     q = {f: str(raw.get(f) or "").strip() for f in ["id", *TEXT_FIELDS]}
+    if not q["id"]:  # the specification's YAML format has no id
+        q["id"] = re.sub(r"[^a-z0-9]+", "-", q["name"].lower()).strip("-")[:100]
     if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,99}", q["id"]):
         raise ValueError("ID may use lowercase letters, digits and hyphens (max 100)")
     if not 0 < len(q["name"]) <= 200:

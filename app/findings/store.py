@@ -117,6 +117,21 @@ class Alert(Base):
     error: Mapped[str] = mapped_column(default="")
 
 
+class AuditLog(Base):
+    __tablename__ = "audit_log"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    action: Mapped[str] = mapped_column(String(50))
+    detail: Mapped[str] = mapped_column(default="")
+
+
+def audit(session: Session, action: str, **detail) -> None:
+    """Store who-did-what. Never pass secrets in detail."""
+    session.add(AuditLog(action=action, detail=json.dumps(detail)))
+    session.commit()
+    event("audit", action=action, **detail)
+
+
 def _queue_alert(session: Session, finding_id: int) -> None:
     alert = session.get(Alert, finding_id) or Alert(finding_id=finding_id)
     alert.status, alert.attempts, alert.sent_at, alert.error = "pending", 0, None, ""
@@ -162,13 +177,15 @@ def result_rows(result: dict) -> list[tuple[str, dict]]:
 
 def group_by_source(rows: list[tuple[str, dict]]) -> list[tuple[str, dict]]:
     """One row per starting node, listing its targets in the summary."""
-    found: dict[str, tuple[str, set]] = {}
+    found: dict[str, tuple[str, set, set]] = {}
     for summary, row in rows:
         key = row.get("source") or row.get("node")
         name, _, target = summary.partition(" -> ")
-        found.setdefault(key, (name, set()))[1].update([target] if target else [])
-    return [(f"{name} -> {', '.join(sorted(t))}" if t else name, {"source": key})
-            for key, (name, t) in found.items()]
+        entry = found.setdefault(key, (name, set(), set()))
+        entry[1].update([target] if target else [])
+        entry[2].update([row["target"]] if row.get("target") else [])
+    return [(f"{name} -> {', '.join(sorted(t))}" if t else name, {"source": key, "targets": sorted(ids)})
+            for key, (name, t, ids) in found.items()]
 
 
 def dedupe_key(query_id: str, row: dict) -> str:
@@ -188,7 +205,9 @@ def record_success(session: Session, query: dict, result: dict,
     rows = result_rows(result)
     if query.get("dedup") == "source":
         rows = group_by_source(rows)
-    current = {dedupe_key(qid, row): (summary, row) for summary, row in rows}
+    # identity excludes "targets", so a finding keeps its history when they change
+    current = {dedupe_key(qid, {k: v for k, v in row.items() if k != "targets"}):
+               (summary, row) for summary, row in rows}
     changes = {"new": [], "reopened": [], "resolved": []}
     now = _now()
 
@@ -210,6 +229,17 @@ def record_success(session: Session, query: dict, result: dict,
             changes["reopened"].append(summary)
             if query.get("alerting", True):
                 _queue_alert(session, f.id)
+        if "targets" in row:
+            old = (f.row or {}).get("targets")  # None: saved by an older version
+            added = set(row["targets"]) - set(old) if old is not None else set()
+            if not complete and old:
+                row = {**row, "targets": sorted(set(old) | set(row["targets"]))}
+            if added and f.status in ("open", "acknowledged") and summary not in changes["reopened"]:
+                f.status = "open"
+                changes.setdefault("changed", []).append(summary)
+                if query.get("alerting", True):
+                    _queue_alert(session, f.id)
+            f.row = row
         f.last_seen, f.occurrence_count = now, f.occurrence_count + 1
         f.summary, f.query_name, f.severity = summary, query["name"], query["severity"]
         f.remediation = query.get("remediation", "")
@@ -222,8 +252,9 @@ def record_success(session: Session, query: dict, result: dict,
     session.add(QueryRun(query_id=qid, ok=True, rows=len(current)))
     session.commit()
     for name, kind in (("finding_created", "new"), ("finding_updated", "reopened"),
-                       ("finding_resolved", "resolved")):
-        if changes[kind]:
+                       ("finding_resolved", "resolved"),
+                       ("finding_updated", "changed")):
+        if changes.get(kind):
             event(name, query=qid, count=len(changes[kind]))
     updated = len(current) - len(changes["new"])
     if updated:

@@ -1,0 +1,58 @@
+queries:
+  - id: disabled-users-in-groups
+    name: Disabled users still in groups
+    description: A disabled account keeps group memberships that would grant access if re-enabled.
+    severity: medium
+    remediation: Remove the disabled account from its groups.
+    cypher: |
+      MATCH p=(:Authelia_StaleUser)-[:Authelia_MemberOf]->(:Authelia_Group)
+      RETURN p
+  - id: apps-without-mfa
+    name: Applications without MFA
+    description: This application can be reached without a second factor.
+    severity: high
+    remediation: Use two_factor for this application if it is sensitive.
+    cypher: |
+      MATCH p=(r:Authelia_Policy)-[:Authelia_ProtectedBy]->(:Authelia_Application)
+      WHERE r.requires_mfa = false AND r.level <> 'deny'
+      RETURN p
+  - id: admin-group-members
+    name: Members of admin groups
+    description: Admin group members have elevated access.
+    severity: medium
+    remediation: Check that every member still needs admin access.
+    cypher: |
+      MATCH p=(:Authelia_User)-[:Authelia_MemberOf]->(g:Authelia_Group)
+      WHERE toLower(g.name) IN ['admin', 'admins', 'super-admin', 'super-admins']
+      RETURN p
+  - id: groups-broad-access
+    name: Groups with broad access
+    description: This group can reach many applications, so one compromised member reaches them all.
+    severity: high
+    dedup: source
+    tags: [authelia, access-control]
+    remediation: Review group membership and split broad access into least-privilege groups.
+    cypher: |
+      MATCH p=(g:Authelia_Group)-[:Authelia_CanAccess]->(:Authelia_Application)
+      WHERE g.app_count >= 5
+      RETURN p
+  - id: users-direct-sensitive-access
+    name: Users with direct access to sensitive applications
+    description: Access granted to a user by name bypasses group reviews.
+    severity: high
+    tags: [authelia, sensitive]
+    remediation: Grant access through a reviewed group instead.
+    cypher: |
+      MATCH p=(:Authelia_User)-[:Authelia_CanAccess]->(a:Authelia_Application)
+      WHERE a.sensitivity IN ['high', 'critical']
+      RETURN p
+
+  - id: sensitive-app-access
+    name: Access to sensitive applications
+    description: These identities can reach an application whose name suggests it is sensitive.
+    severity: high
+    remediation: Confirm each grant and require two_factor.
+    cypher: |
+      MATCH p=(s)-[:Authelia_CanAccess]->(a:Authelia_Application)
+      WHERE toLower(a.name) CONTAINS 'admin' OR toLower(a.name) CONTAINS 'vault' OR toLower(a.name) CONTAINS 'secret'
+      RETURN p

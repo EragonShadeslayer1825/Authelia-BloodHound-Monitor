@@ -6,7 +6,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app import queries
-from app.findings.store import Query, QueryRun, result_rows
+from app.findings.store import Query, QueryRun, audit, result_rows
 
 EMPTY = {"id": "", "name": "", "description": "", "cypher": "", "severity": "medium",
          "remediation": "", "owner": "", "tags": [], "result_limit": 500,
@@ -52,9 +52,9 @@ def add_query_routes(app: FastAPI, engine, page, login_needed, check_csrf,
         try:
             with Session(engine) as s:
                 count = queries.import_yaml(s, text)
+                audit(s, "queries_imported", count=count)
         except ValueError as exc:
             return listing(request, 400, error=str(exc))
-        print(f"audit: imported {count} queries", flush=True)
         return listing(request, message=f"Imported {count} queries.")
 
     def submit(request, save, form):
@@ -71,7 +71,7 @@ def add_query_routes(app: FastAPI, engine, page, login_needed, check_csrf,
                         raise ValueError("A query with this ID already exists")
                     queries.save(s, q)
                     s.commit()
-                    print(f"audit: saved query {q['id']}", flush=True)
+                    audit(s, "query_saved", query=q["id"])
                     return RedirectResponse("/queries", 303)
             found = sorted({line for line, _ in
                             result_rows(client_factory().cypher(q["cypher"]))})
@@ -118,8 +118,8 @@ def add_query_routes(app: FastAPI, engine, page, login_needed, check_csrf,
             if row is None:
                 raise HTTPException(404)
             row.enabled = not row.enabled
-            print(f"audit: query {row.id} enabled={row.enabled}", flush=True)
             s.commit()
+            audit(s, "query_toggled", query=row.id, enabled=row.enabled)
         return RedirectResponse("/queries", 303)
 
     @app.post("/queries/{query_id}/delete")
@@ -131,5 +131,5 @@ def add_query_routes(app: FastAPI, engine, page, login_needed, check_csrf,
             raise HTTPException(400, "Tick the box to confirm.")
         with Session(engine) as s:
             queries.delete(s, query_id)
-        print(f"audit: deleted query {query_id}", flush=True)
+            audit(s, "query_deleted", query=query_id)
         return RedirectResponse("/queries", 303)

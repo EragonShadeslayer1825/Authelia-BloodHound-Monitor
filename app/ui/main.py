@@ -21,8 +21,9 @@ from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 from starlette.middleware.sessions import SessionMiddleware
 
+from app import runtime
 from app.bloodhound.client import BloodHoundClient, load_env
-from app.findings.store import Alert, Finding, JobRun, Query, QueryRun, Setting, open_database
+from app.findings.store import Alert, Finding, JobRun, Query, QueryRun, Setting, open_database, audit
 from app.log import event
 from app.notifications.slack import explore_url
 from app.queries import all_queries, import_yaml
@@ -39,7 +40,7 @@ MAX_REQUESTS, MINUTE = 120, 60  # per address
 
 def _bloodhound() -> BloodHoundClient:
     return BloodHoundClient.from_env(
-        os.environ.get("BLOODHOUND_URL", "http://localhost:8080"))
+        os.environ.get("BLOODHOUND_URL", "http://localhost:8080"), "QUERY")
 
 
 def create_app(password: str, database_url: str | None = None,
@@ -52,6 +53,8 @@ def create_app(password: str, database_url: str | None = None,
                        same_site="strict", max_age=8 * 3600,
                        https_only=os.environ.get("UI_HTTPS") == "1")
     engine = open_database(database_url)
+    with Session(engine) as s:
+        runtime.apply(s)
     env = Environment(loader=DictLoader(TEMPLATES), autoescape=True)
     failures: dict[str, list[float]] = {}
 
@@ -144,15 +147,22 @@ def create_app(password: str, database_url: str | None = None,
             return page(request, "login", 429, error="Too many attempts. Wait 5 minutes.")
         if not hmac.compare_digest(pw.encode(), password.encode()):
             failures[who] = recent + [time.time()]
+            with Session(engine) as s:
+                audit(s, "login_failed", address=who)
             return page(request, "login", 401, error="Wrong password.")
         failures.pop(who, None)
         request.session.clear()
         request.session["user"] = True
+        with Session(engine) as s:
+            audit(s, "login", address=who)
         return RedirectResponse("/", 303)
 
     @app.post("/logout")
     def logout(request: Request, csrf: str = Form("")):
         check_csrf(request, csrf)
+        if request.session.get("user"):
+            with Session(engine) as s:
+                audit(s, "logout")
         request.session.clear()
         return RedirectResponse("/login", 303)
 
@@ -233,9 +243,10 @@ def create_app(password: str, database_url: str | None = None,
             f = s.get(Finding, finding_id)
             if f is None:
                 raise HTTPException(404)
-            print(f"audit: finding {f.id} status {f.status} -> {status}", flush=True)
+            old = f.status
             f.status = status
             s.commit()
+            audit(s, "finding_status", finding=finding_id, old=old, new=status)
             event("finding_resolved" if status == "resolved" else "finding_updated",
                   finding=finding_id, status=status)
         return RedirectResponse(f"/findings/{finding_id}", 303)

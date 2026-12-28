@@ -32,3 +32,10 @@ def check_read_only(query: str) -> None:
         raise ValueError("Query must start with MATCH")
     if not re.search(r"\bRETURN\b", bare, re.I):
         raise ValueError("Query must have a RETURN")
+    for part in re.split(r"\bRETURN\b", bare, flags=re.I)[1:]:
+        part = re.split(r"\b(?:ORDER\s+BY|SKIP|LIMIT|UNION)\b", part, flags=re.I)[0]
+        part = re.sub(r"^\s*DISTINCT\b", "", part, flags=re.I)
+        for item in part.split(","):
+            if not re.fullmatch(r"\s*(\*|[A-Za-z_]\w*(\s+AS\s+\w+)?)\s*", item, re.I):
+                raise ValueError("RETURN paths or nodes (for example RETURN p), not columns "
+                                 "or functions: table results cannot become findings")

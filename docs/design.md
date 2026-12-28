@@ -46,12 +46,13 @@ flowchart LR
 ## Finding lifecycle
 New result: `open`. Missing from a complete run: `resolved`. Returns again:
 `open`, with a new alert. `acknowledged` stays while present.
+With `dedup: source`, a new target on an existing finding reopens it and alerts again.
 `false_positive` never changes. A finding marked resolved by hand reopens if the
 result is still there. Deduplication is by result row, or by starting node
 (`dedup: source`).
 
 ## Database
-Findings, alerts, queries, query runs, job runs, settings and metrics.
+Findings, alerts, queries, query runs, job runs, settings, metrics and the audit log.
 Alembic migrations run on start.
 
 ## Security boundaries

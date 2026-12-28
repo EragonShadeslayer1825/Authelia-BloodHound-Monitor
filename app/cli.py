@@ -8,6 +8,9 @@ def main(argv: list[str] | None = None) -> int:
     command = args.pop(0) if args else ""
     from app.bloodhound.client import load_env
     load_env()
+    if command in ("upload", "run-queries"):
+        from app.runtime import refresh
+        refresh()
     if command == "migrate":
         from app.findings.store import open_database
         open_database()
@@ -15,11 +18,12 @@ def main(argv: list[str] | None = None) -> int:
     elif command == "import-queries" and len(args) == 1:
         from sqlalchemy.orm import Session
 
-        from app.findings.store import open_database
+        from app.findings.store import audit, open_database
         from app.queries import import_yaml
         try:
             with Session(open_database()) as s:
                 count = import_yaml(s, Path(args[0]).read_text(encoding="utf-8"))
+                audit(s, "queries_imported", count=count, via="cli")
         except (OSError, ValueError) as exc:
             print(f"Import failed: {exc}", file=sys.stderr)
             return 1

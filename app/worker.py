@@ -9,7 +9,7 @@ import time
 
 from sqlalchemy.orm import Session
 
-from app import run_queries, upload_graph
+from app import run_queries, runtime, upload_graph
 from app.bloodhound.client import load_env
 from app.findings.store import JobRun, get_interval, open_database, set_metric
 from app.log import event
@@ -87,6 +87,7 @@ def main(argv: list[str] | None = None) -> None:
         ("query_interval_minutes", "QUERY_INTERVAL_MINUTES"))}
     last = dict.fromkeys(defaults, float("-inf"))
     while True:
+        runtime.refresh()
         now = time.monotonic()
         due = {k: now - last[k] >= current_interval(k, d) * 60 for k, d in defaults.items()}
         if any(due.values()):

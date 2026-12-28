@@ -6,7 +6,9 @@ from fastapi import FastAPI, Form, Request
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
-from app.findings.store import Alert, JobRun, get_interval, set_interval
+from app import runtime
+from app.findings.store import (Alert, AuditLog, JobRun, audit, get_interval,
+                                set_interval)
 from app.notifications import slack
 
 JOBS = {"collect": "Authelia collection", "sync": "BloodHound upload", "queries": "Query run"}
@@ -23,6 +25,7 @@ def add_settings_routes(app: FastAPI, engine, page, login_needed, check_csrf,
             ("Authelia config folder", env("AUTHELIA_CONFIG_DIR", "lab/authelia/config")),
             ("Authelia instance ID", env("AUTHELIA_INSTANCE_ID", "authelia-lab")),
             ("BloodHound URL", env("BLOODHOUND_URL", "http://localhost:8080")),
+            ("BloodHound link URL", env("BLOODHOUND_PUBLIC_URL", "http://localhost:8080")),
             ("BloodHound credentials", "configured" if env("BLOODHOUND_TOKEN_ID")
              and env("BLOODHOUND_TOKEN_KEY") else "not configured"),
             ("Slack webhook", "configured" if env("SLACK_WEBHOOK_URL") else "not configured"),
@@ -37,7 +40,9 @@ def add_settings_routes(app: FastAPI, engine, page, login_needed, check_csrf,
             alert = s.scalars(select(Alert).where(Alert.attempts > 0)
                               .order_by(Alert.finding_id.desc()).limit(1)).first()
             return page(request, "settings", code, config=config, jobs=jobs,
-                        alert=alert,
+                        alert=alert, overrides=runtime.stored(s), levels=runtime.LEVELS,
+                        audits=s.scalars(select(AuditLog).order_by(AuditLog.id.desc())
+                                         .limit(20)).all(),
                         sync_minutes=get_interval(s, 30, "sync_interval_minutes"),
                         query_minutes=get_interval(s, 30, "query_interval_minutes"),
                         **values)
@@ -59,8 +64,25 @@ def add_settings_routes(app: FastAPI, engine, page, login_needed, check_csrf,
         with Session(engine) as s:
             for key, value in values.items():
                 set_interval(s, int(value), key)
-        print(f"audit: intervals set to {values}", flush=True)
+            audit(s, "intervals_saved", **values)
         return show(request, message="Intervals saved.")
+
+    @app.post("/settings/config")
+    def save_config(request: Request, csrf: str = Form(""), authelia_dir: str = Form(""),
+                    bloodhound_url: str = Form(""), bloodhound_public_url: str = Form(""),
+                    log_level: str = Form("")):
+        login_needed(request)
+        check_csrf(request, csrf)
+        values = {"authelia_dir": authelia_dir, "bloodhound_url": bloodhound_url,
+                  "bloodhound_public_url": bloodhound_public_url, "log_level": log_level}
+        try:
+            with Session(engine) as s:
+                runtime.save(s, values)
+                runtime.apply(s)
+                audit(s, "config_saved", **runtime.stored(s))
+        except ValueError as exc:
+            return show(request, 400, error=str(exc))
+        return show(request, message="Configuration saved.")
 
     @app.post("/settings/check-bloodhound")
     def check_bloodhound(request: Request, csrf: str = Form("")):
