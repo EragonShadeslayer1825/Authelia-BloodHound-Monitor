@@ -384,6 +384,30 @@ def load_oidc_clients(
     return clients
 
 
+def load_auth_settings(
+    path: str | Path,
+    allowed_root: str | Path | None = None,
+) -> tuple[list[str], list[str]]:
+    """Backend types and enabled second factors. No settings values are kept.
+
+    TOTP and WebAuthn are on unless disabled; Duo is on only if configured.
+    """
+    data = _load_yaml(path, allowed_root)
+    backend = data.get("authentication_backend") or {}
+    backends = [k for k in ("file", "ldap") if isinstance(backend, dict) and k in backend]
+
+    def on(key: str, needed: bool) -> bool:
+        section = data.get(key)
+        if section is None:
+            return not needed
+        return not (isinstance(section, dict) and section.get("disable") is True)
+
+    methods = [name for name, key, needed in (
+        ("totp", "totp", False), ("webauthn", "webauthn", False),
+        ("duo", "duo_api", True)) if on(key, needed)]
+    return backends, methods
+
+
 # ---------------------------------------------------------
 # COMPLETE COLLECTION PIPELINE
 # ---------------------------------------------------------
@@ -404,6 +428,10 @@ def collect_authelia_data(
     )
 
     oidc_clients = load_oidc_clients(
+        configuration_path, allowed_root
+    )
+
+    auth_backends, mfa_methods = load_auth_settings(
         configuration_path, allowed_root
     )
 
@@ -454,6 +482,8 @@ def collect_authelia_data(
         access_rules=rules,
         policies=policies,
         oidc_clients=oidc_clients,
+        auth_backends=auth_backends,
+        mfa_methods=mfa_methods,
     )
 
     result.metadata.source_version = source_version

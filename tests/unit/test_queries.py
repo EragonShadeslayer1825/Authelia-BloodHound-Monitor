@@ -38,8 +38,8 @@ def url(tmp_path):
 
 def test_seed_then_export_and_import(url):
     with Session(open_database(url)) as s:
-        assert len(saved_queries(s, SEED)) == 3
-        assert import_yaml(s, export_yaml(s)) == 3
+        assert len(saved_queries(s, SEED)) == 6
+        assert import_yaml(s, export_yaml(s)) == 6
 
 
 def test_invalid_import_saves_nothing(url):

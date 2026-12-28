@@ -43,6 +43,7 @@ services:
       UI_HOST: 0.0.0.0
       AUTHELIA_CONFIG_DIR: /authelia
       BLOODHOUND_URL: http://host.docker.internal:8080
+      BLOODHOUND_PUBLIC_URL: http://localhost:8080
     extra_hosts:
       - "host.docker.internal:host-gateway"
     ports:

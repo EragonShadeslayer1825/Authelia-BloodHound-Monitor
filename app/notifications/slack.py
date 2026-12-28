@@ -4,10 +4,12 @@
 
 The webhook URL is a secret: it is never printed or stored.
 """
+import base64
 import os
 import sys
 import time
 from datetime import datetime, timezone
+from urllib.parse import quote
 
 import requests
 from sqlalchemy import select
@@ -26,14 +28,15 @@ def escape(text: str) -> str:
 
 
 KINDS = {"user": "Users", "group": "Groups", "all-users": "Groups", "app": "Applications",
-         "policy": "Policies", "oidc-client": "OIDC clients"}
+         "policy": "Policies", "oidc-client": "OIDC clients", "mfa": "MFA methods",
+         "redirect-uri": "Redirect URIs", "scope": "Scopes"}
 
 
 def affected(f: Finding) -> list[str]:
     """'Users: alice' style lines; the kind comes from the stable node ID."""
     row = f.row or {}
     ids = [row[k] for k in ("source", "target", "node") if row.get(k)]
-    names = f.summary.split(" -> ") if len(ids) == 2 else [f.summary]
+    names = f.summary.split(" -> ") if len(ids) == 2 else [f.summary.split(" -> ")[0]]
     found: dict[str, list[str]] = {}
     for node_id, name in zip(ids, names):
         parts = str(node_id).lower().split(":")
@@ -41,20 +44,36 @@ def affected(f: Finding) -> list[str]:
         if kind:
             found.setdefault(kind, []).append(escape(name))
     lines = [f"{kind}: {', '.join(found[kind])}" for kind in KINDS.values() if kind in found]
+    if len(ids) == 1 and " -> " in f.summary:
+        lines.append(f"Reaches: {escape(f.summary.split(' -> ', 1)[1])}")
+    ids_line = ", ".join(escape(i) for i in ids)
+    if ids_line:
+        lines.append(f"Node IDs: {ids_line}")
     return lines or [f"Affected: {escape(f.summary)}"]
 
 
-def message(f: Finding, bloodhound_url: str, description: str = "") -> str:
+def explore_url(bloodhound_url: str, cypher: str = "") -> str:
+    """Open BloodHound's Cypher search with the query filled in."""
+    url = f"{bloodhound_url.rstrip('/')}/ui/explore"
+    if not cypher:
+        return url
+    encoded = quote(base64.b64encode(cypher.encode()).decode(), safe="")
+    return f"{url}?exploreSearchTab=cypher&searchType=cypher&cypherSearch={encoded}"
+
+
+def message(f: Finding, bloodhound_url: str, description: str = "",
+            cypher: str = "") -> str:
     return "\n".join([
         f":rotating_light: *BloodHound finding #{f.id}: {escape(f.query_name)}*",
         f"Severity: {escape(f.severity).title()}",
-        *([f"Why it matters: {escape(description)}"] if description else []),
+        "Why it matters: " + escape(description or
+            f"This matched the {f.severity} risk check '{f.query_name}'."),
         *affected(f),
         f"Path: {escape(f.summary)}",
         f"First seen: {f.first_seen:%Y-%m-%d %H:%M} UTC",
         f"Last seen: {f.last_seen:%Y-%m-%d %H:%M} UTC",
         f"Remediation: {escape(f.remediation)}",
-        f"BloodHound: {bloodhound_url.rstrip('/')}/ui/explore",
+        f"BloodHound: {explore_url(bloodhound_url, cypher)}",
         f"Details: {os.environ.get('APP_BASE_URL', 'http://localhost:8000').rstrip('/')}/findings/{f.id}",
     ])
 
@@ -96,7 +115,8 @@ def send_pending(session: Session, webhook: str | None, bloodhound_url: str,
     sent = 0
     for alert, finding in pending:
         query = session.get(Query, finding.query_id)
-        text = message(finding, bloodhound_url, query.description if query else "")
+        text = message(finding, bloodhound_url, query.description if query else "",
+                       query.cypher if query else "")
         error = post(webhook, text, sleep=sleep)
         alert.attempts += 1
         alert.error = error
@@ -120,7 +140,8 @@ if __name__ == "__main__":
                 sys.exit("No finding with that ID")
             query = s.get(Query, finding.query_id)
             print(message(finding, os.environ.get("BLOODHOUND_PUBLIC_URL", "http://localhost:8080"),
-                          query.description if query else ""))
+                          query.description if query else "",
+                          query.cypher if query else ""))
         sys.exit(0)
     url = os.environ.get("SLACK_WEBHOOK_URL")
     if not url:

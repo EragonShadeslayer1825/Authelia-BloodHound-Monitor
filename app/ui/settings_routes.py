@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 from app.findings.store import Alert, JobRun, get_interval, set_interval
 from app.notifications import slack
 
-JOBS = {"sync": "Authelia sync and upload", "queries": "Query run"}
+JOBS = {"collect": "Authelia collection", "sync": "BloodHound upload", "queries": "Query run"}
 
 
 def add_settings_routes(app: FastAPI, engine, page, login_needed, check_csrf,
@@ -18,7 +18,8 @@ def add_settings_routes(app: FastAPI, engine, page, login_needed, check_csrf,
     def show(request, code=200, **values):
         env = os.environ.get
         config = [
-            ("Authelia mode", "file"),
+            ("Authelia mode", env("AUTHELIA_MODE", "file")),
+            ("Log level", env("LOG_LEVEL", "INFO")),
             ("Authelia config folder", env("AUTHELIA_CONFIG_DIR", "lab/authelia/config")),
             ("Authelia instance ID", env("AUTHELIA_INSTANCE_ID", "authelia-lab")),
             ("BloodHound URL", env("BLOODHOUND_URL", "http://localhost:8080")),
@@ -36,7 +37,10 @@ def add_settings_routes(app: FastAPI, engine, page, login_needed, check_csrf,
             alert = s.scalars(select(Alert).where(Alert.attempts > 0)
                               .order_by(Alert.finding_id.desc()).limit(1)).first()
             return page(request, "settings", code, config=config, jobs=jobs,
-                        alert=alert, interval=get_interval(s), **values)
+                        alert=alert,
+                        sync_minutes=get_interval(s, 30, "sync_interval_minutes"),
+                        query_minutes=get_interval(s, 30, "query_interval_minutes"),
+                        **values)
 
     @app.get("/settings")
     def settings(request: Request):
@@ -44,15 +48,19 @@ def add_settings_routes(app: FastAPI, engine, page, login_needed, check_csrf,
         return show(request)
 
     @app.post("/settings/interval")
-    def save_interval(request: Request, csrf: str = Form(""), minutes: str = Form("")):
+    def save_interval(request: Request, csrf: str = Form(""), minutes: str = Form(""),
+                      sync_minutes: str = Form(""), query_minutes: str = Form("")):
         login_needed(request)
         check_csrf(request, csrf)
-        if not (minutes.isdecimal() and 1 <= int(minutes) <= 1440):
+        values = {"sync_interval_minutes": sync_minutes or minutes,
+                  "query_interval_minutes": query_minutes or minutes}
+        if not all(v.isdecimal() and 1 <= int(v) <= 1440 for v in values.values()):
             return show(request, 400, error="Interval must be 1 to 1440 minutes.")
         with Session(engine) as s:
-            set_interval(s, int(minutes))
-        print(f"audit: run interval set to {minutes} minutes", flush=True)
-        return show(request, message="Interval saved.")
+            for key, value in values.items():
+                set_interval(s, int(value), key)
+        print(f"audit: intervals set to {values}", flush=True)
+        return show(request, message="Intervals saved.")
 
     @app.post("/settings/check-bloodhound")
     def check_bloodhound(request: Request, csrf: str = Form("")):

@@ -30,6 +30,12 @@ TEMPLATES = {
 {{s|title}}: <b>{{counts.get(s, 0)}}</b></a>{% endfor %}</div>
 <p>Last successful or failed query run (UTC):
 {{last_run.strftime('%Y-%m-%d %H:%M') if last_run else 'never'}}</p>
+<h2>Connector health (UTC)</h2><table><tr><th>Connector</th><th>State</th><th>Last success</th></tr>
+{% for label, last, good in health %}<tr><td>{{label}}</td>
+<td>{{'unknown' if not last else 'ok' if last.ok else 'failed'}}</td>
+<td>{{good.ran_at.strftime('%Y-%m-%d %H:%M') if good else 'never'}}</td></tr>{% endfor %}
+<tr><td>Slack</td><td>{{'unknown' if not slack else slack.status}}</td>
+<td>{{slack.sent_at.strftime('%Y-%m-%d %H:%M') if slack and slack.sent_at else '-'}}</td></tr></table>
 <h2>Recent alerts</h2><table><tr><th>Finding</th><th>Delivery</th></tr>
 {% for a, f in alerts %}<tr><td><a href="/findings/{{f.id}}">{{f.query_name}}: {{f.summary}}</a></td>
 <td>{{a.status}}</td></tr>{% else %}<tr><td colspan="2">None yet.</td></tr>{% endfor %}</table>
@@ -41,13 +47,17 @@ TEMPLATES = {
 <option {{'selected' if s == severity}}>{{s}}</option>{% endfor %}</select>
 <select name="status"><option value="">All statuses</option>{% for s in statuses %}
 <option {{'selected' if s == status}}>{{s}}</option>{% endfor %}</select>
+<select name="query"><option value="">All queries</option>{% for x in queries %}
+<option value="{{x.id}}" {{'selected' if x.id == query}}>{{x.name}}</option>{% endfor %}</select>
+<select name="tag"><option value="">All tags</option>{% for t in tags %}
+<option {{'selected' if t == tag}}>{{t}}</option>{% endfor %}</select>
 <button>Filter</button></form>
 <table><tr><th>ID</th><th>Severity</th><th>Query</th><th>Affected</th><th>Status</th></tr>
 {% for f in rows %}<tr><td><a href="/findings/{{f.id}}">{{f.id}}</a></td><td>{{f.severity}}</td>
 <td>{{f.query_name}}</td><td>{{f.summary}}</td><td>{{f.status}}</td></tr>
 {% else %}<tr><td colspan="5">No findings.</td></tr>{% endfor %}</table>
-<p>{% if p > 1 %}<a href="?severity={{severity|urlencode}}&status={{status|urlencode}}&p={{p-1}}">Previous</a>{% endif %}
-{% if more %}<a href="?severity={{severity|urlencode}}&status={{status|urlencode}}&p={{p+1}}">Next</a>{% endif %}</p>"""),
+<p>{% if p > 1 %}<a href="?severity={{severity|urlencode}}&status={{status|urlencode}}&query={{query|urlencode}}&tag={{tag|urlencode}}&p={{p-1}}">Previous</a>{% endif %}
+{% if more %}<a href="?severity={{severity|urlencode}}&status={{status|urlencode}}&query={{query|urlencode}}&tag={{tag|urlencode}}&p={{p+1}}">Next</a>{% endif %}</p>"""),
     "detail": _page("""<h1>Finding #{{f.id}}</h1><table>
 <tr><th>Query</th><td>{{f.query_name}}</td></tr><tr><th>Severity</th><td>{{f.severity}}</td></tr>
 <tr><th>Status</th><td>{{f.status}}</td></tr><tr><th>Affected</th><td>{{f.summary}}</td></tr>
@@ -61,6 +71,7 @@ TEMPLATES = {
 <input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="status" value="{{s}}">
 <button>{{s|replace('_', ' ')}}</button></form>{% endfor %}
 <p>A finding marked resolved reopens if the next run still finds it.</p>
+<p><a href="{{link}}" rel="noreferrer" target="_blank">Open in BloodHound</a></p>
 <h2>Raw result</h2><pre>{{raw}}</pre>"""),
 }
 
@@ -92,6 +103,9 @@ TEMPLATES["query"] = _page("""<h1>{{'New query' if new else q.name}}</h1>
 <p><label>Tags (comma separated) <input name="tags" value="{{q.tags|join(', ')}}"></label></p>
 <p><label>Owner <input name="owner" value="{{q.owner}}"></label></p>
 <p><label>Result limit <input type="number" name="result_limit" value="{{q.result_limit}}" min="1" max="5000"></label></p>
+<p><label>Run every (minutes, 0 = each cycle) <input type="number" name="interval_minutes" value="{{q.interval_minutes}}" min="0" max="10080"></label></p>
+<p><label>Deduplicate by <select name="dedup"><option value="row" {{'selected' if q.dedup == 'row'}}>each result</option>
+<option value="source" {{'selected' if q.dedup == 'source'}}>starting node</option></select></label></p>
 <p><label><input type="checkbox" name="enabled" {{'checked' if q.enabled}}> Enabled</label>
 <label><input type="checkbox" name="alerting" {{'checked' if q.alerting}}> Slack alerts</label></p>
 <button>Save</button> <button formaction="/queries/test">Test without saving</button></form>
@@ -116,9 +130,10 @@ TEMPLATES["settings"] = _page("""<h1>Settings and health</h1>
 <input type="hidden" name="csrf" value="{{csrf}}"><button>Check BloodHound</button></form>
 <form class="inline" method="post" action="/settings/test-slack">
 <input type="hidden" name="csrf" value="{{csrf}}"><button>Send Slack test</button></form>
-<h2>Run interval</h2><form method="post" action="/settings/interval">
+<h2>Intervals (minutes)</h2><form method="post" action="/settings/interval">
 <input type="hidden" name="csrf" value="{{csrf}}">
-<label>Minutes <input type="number" name="minutes" min="1" max="1440" value="{{interval|int}}" required></label>
+<label>Sync <input type="number" name="sync_minutes" min="1" max="1440" value="{{sync_minutes|int}}" required></label>
+<label>Queries <input type="number" name="query_minutes" min="1" max="1440" value="{{query_minutes|int}}" required></label>
 <button>Save</button></form>
 <h2>Configuration (set in .env or docker-compose.yml)</h2><table>
 {% for name, value in config %}<tr><th>{{name}}</th><td>{{value}}</td></tr>{% endfor %}</table>""")

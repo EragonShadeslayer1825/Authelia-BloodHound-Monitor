@@ -114,6 +114,9 @@ class AutheliaData:
     policies: list[Policy] = field(default_factory=list)
     oidc_clients: list[OIDCClient] = field(default_factory=list)
 
+    auth_backends: list[str] = field(default_factory=list)  # "file" / "ldap"
+    mfa_methods: list[str] = field(default_factory=list)  # enabled in config
+
     schema_version: str = SCHEMA_VERSION
     metadata: CollectionMetadata = field(
         default_factory=CollectionMetadata

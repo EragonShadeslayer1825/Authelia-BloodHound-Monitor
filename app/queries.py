@@ -10,7 +10,8 @@ from app.findings.store import Finding, Query
 
 SEVERITIES = ["critical", "high", "medium", "low"]
 TEXT_FIELDS = ["name", "description", "cypher", "severity", "remediation", "owner"]
-FIELDS = ["id", *TEXT_FIELDS, "tags", "result_limit", "enabled", "alerting"]
+FIELDS = ["id", *TEXT_FIELDS, "tags", "result_limit", "enabled", "alerting",
+          "interval_minutes", "dedup"]
 
 
 def clean(raw: dict) -> dict:
@@ -37,6 +38,15 @@ def clean(raw: dict) -> dict:
         raise ValueError("Result limit must be a number") from None
     if not 1 <= q["result_limit"] <= 5000:
         raise ValueError("Result limit must be between 1 and 5000")
+    try:
+        q["interval_minutes"] = int(raw.get("interval_minutes") or 0)
+    except (TypeError, ValueError):
+        raise ValueError("Schedule must be a number of minutes") from None
+    if not 0 <= q["interval_minutes"] <= 10080:
+        raise ValueError("Schedule must be 0 to 10080 minutes")
+    q["dedup"] = str(raw.get("dedup") or "row")
+    if q["dedup"] not in ("row", "source"):
+        raise ValueError("Dedup must be row or source")
     for flag in ("enabled", "alerting"):
         value = raw.get(flag, True)
         if not isinstance(value, bool):

@@ -12,6 +12,8 @@ from pathlib import Path
 from sqlalchemy import JSON, URL, DateTime, String, UniqueConstraint, create_engine, select
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column
 
+from app.log import event
+
 
 def _now() -> datetime:
     return datetime.now(timezone.utc)
@@ -66,13 +68,19 @@ class Setting(Base):
     value: Mapped[str] = mapped_column(String(200))
 
 
-def get_interval(session: Session, default: float = 30) -> float:
-    row = session.get(Setting, "interval_minutes")
+def get_interval(session: Session, default: float = 30,
+                 key: str = "interval_minutes") -> float:
+    row = session.get(Setting, key) or session.get(Setting, "interval_minutes")
     return float(row.value) if row else default
 
 
-def set_interval(session: Session, minutes: int) -> None:
-    session.merge(Setting(key="interval_minutes", value=str(minutes)))
+def set_interval(session: Session, minutes: int, key: str = "interval_minutes") -> None:
+    session.merge(Setting(key=key, value=str(minutes)))
+    session.commit()
+
+
+def set_metric(session: Session, name: str, value: float) -> None:
+    session.merge(Setting(key=f"metric:{name}", value=str(value)))
     session.commit()
 
 
@@ -90,6 +98,8 @@ class Query(Base):
     result_limit: Mapped[int] = mapped_column(default=500)
     enabled: Mapped[bool] = mapped_column(default=True)
     alerting: Mapped[bool] = mapped_column(default=True)
+    interval_minutes: Mapped[int] = mapped_column(default=0, server_default="0")
+    dedup: Mapped[str] = mapped_column(String(10), default="row", server_default="row")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now,
                                                  onupdate=_now)
@@ -150,6 +160,17 @@ def result_rows(result: dict) -> list[tuple[str, dict]]:
     return [(label(k), {"node": oid(k)}) for k in nodes]
 
 
+def group_by_source(rows: list[tuple[str, dict]]) -> list[tuple[str, dict]]:
+    """One row per starting node, listing its targets in the summary."""
+    found: dict[str, tuple[str, set]] = {}
+    for summary, row in rows:
+        key = row.get("source") or row.get("node")
+        name, _, target = summary.partition(" -> ")
+        found.setdefault(key, (name, set()))[1].update([target] if target else [])
+    return [(f"{name} -> {', '.join(sorted(t))}" if t else name, {"source": key})
+            for key, (name, t) in found.items()]
+
+
 def dedupe_key(query_id: str, row: dict) -> str:
     text = json.dumps([query_id, row], sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(text.encode()).hexdigest()
@@ -164,7 +185,10 @@ def record_success(session: Session, query: dict, result: dict,
     qid = query["id"]
     existing = {f.dedupe_key: f for f in
                 session.scalars(select(Finding).where(Finding.query_id == qid))}
-    current = {dedupe_key(qid, row): (summary, row) for summary, row in result_rows(result)}
+    rows = result_rows(result)
+    if query.get("dedup") == "source":
+        rows = group_by_source(rows)
+    current = {dedupe_key(qid, row): (summary, row) for summary, row in rows}
     changes = {"new": [], "reopened": [], "resolved": []}
     now = _now()
 
@@ -197,6 +221,13 @@ def record_success(session: Session, query: dict, result: dict,
 
     session.add(QueryRun(query_id=qid, ok=True, rows=len(current)))
     session.commit()
+    for name, kind in (("finding_created", "new"), ("finding_updated", "reopened"),
+                       ("finding_resolved", "resolved")):
+        if changes[kind]:
+            event(name, query=qid, count=len(changes[kind]))
+    updated = len(current) - len(changes["new"])
+    if updated:
+        event("finding_updated", 10, query=qid, count=updated)
     return changes
 
 

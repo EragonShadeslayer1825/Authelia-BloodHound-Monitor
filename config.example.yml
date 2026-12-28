@@ -1,0 +1,24 @@
+# Copy to config.yml, mount it, and set CONFIG_FILE=/app/config.yml.
+# Environment variables override these. Secrets stay in the environment.
+app:
+  base_url: "http://localhost:8000"
+  log_level: "info"
+authelia:
+  mode: "file"            # "api" also checks health and OIDC metadata
+  instance_id: "prod-authelia"
+  base_url: "https://auth.example.com"
+  configuration_path: "/authelia/configuration.yml"
+  users_database_path: "/authelia/users_database.yml"
+  sensitive_apps: ["admin.example.com"]
+bloodhound:
+  base_url: "https://bloodhound.example.com"
+  public_url: "https://bloodhound.example.com"
+  token_id_env: "BLOODHOUND_TOKEN_ID"
+  token_key_env: "BLOODHOUND_TOKEN_KEY"
+  query_timeout_seconds: 60
+  replace_on_upload: true  # delete old Authelia data before each upload
+slack:
+  webhook_url_env: "SLACK_WEBHOOK_URL"
+scheduler:
+  ingestion_interval_minutes: 30
+  query_interval_minutes: 30

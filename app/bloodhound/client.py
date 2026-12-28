@@ -19,8 +19,10 @@ def load_env(path: Path = Path(".env")) -> None:
     if path.is_file():
         for line in path.read_text(encoding="utf-8-sig").splitlines():
             key, sep, value = line.partition("=")
-            if sep and not key.strip().startswith("#"):
+            if sep and value.strip() and not key.strip().startswith("#"):
                 os.environ.setdefault(key.strip(), value.strip().strip("\"'"))
+    from app.config import load_config
+    load_config()
 
 
 LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1", "host.docker.internal"}
@@ -47,11 +49,15 @@ class BloodHoundClient:
         self.token_id, self._key, self.timeout = token_id, token_key, timeout
 
     @classmethod
-    def from_env(cls, base_url: str) -> "BloodHoundClient":
+    def from_env(cls, base_url: str, role: str = "") -> "BloodHoundClient":
+        """role="QUERY" prefers a separate read-only token if one is set."""
         load_env()
+        prefix = "BLOODHOUND_"
+        if role and os.environ.get(f"{prefix}{role}_TOKEN_ID"):
+            prefix += f"{role}_"
         try:
-            return cls(base_url, os.environ["BLOODHOUND_TOKEN_ID"],
-                       os.environ["BLOODHOUND_TOKEN_KEY"])
+            return cls(base_url, os.environ[f"{prefix}TOKEN_ID"],
+                       os.environ[f"{prefix}TOKEN_KEY"])
         except KeyError as exc:
             raise RuntimeError(f"missing {exc} in .env") from None
 
@@ -96,6 +102,30 @@ class BloodHoundClient:
         self._post(f"/api/v2/file-upload/{job}", json.dumps(payload).encode())
         self._post(f"/api/v2/file-upload/{job}/end")
         return job
+
+    def clear_source(self, kind: str, sleep=time.sleep) -> bool:
+        """Delete everything ingested under source kind, so removed data goes.
+
+        Needs a token allowed to delete data. False if the kind is not there yet.
+        """
+        r = self.request("GET", "/api/v2/graphs/source-kinds")
+        if r.status_code == 404:
+            r = self.request("GET", "/api/v2/graphs/source_kinds")
+        if not r.ok:
+            raise RuntimeError(f"cannot list source kinds: {r.status_code}")
+        data = r.json().get("data") or {}
+        kinds = data.get("kinds", []) if isinstance(data, dict) else data
+        ids = [k["id"] for k in kinds if k.get("name") == kind]
+        if not ids:
+            return False
+        self._post("/api/v2/clear-database",
+                   json.dumps({"deleteSourceKinds": ids}).encode())
+        probe = f"MATCH (n:{kind}) RETURN n LIMIT 1"
+        for _ in range(60):  # deletion runs in the background
+            if not self.cypher(probe)["nodes"]:
+                return True
+            sleep(5)
+        raise RuntimeError("old data not deleted after 5 minutes")
 
     def job_status(self, job: int) -> int | None:
         """Status of one upload job, or None if it cannot be read."""

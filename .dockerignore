@@ -2,4 +2,5 @@
 !requirements.txt
 !app
 !queries
+!config.example.yml
 **/__pycache__

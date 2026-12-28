@@ -21,9 +21,9 @@ def test_mapping_ids_and_edges():
     validate_opengraph(p)
     kinds = [e["kind"] for e in p["graph"]["edges"]]
     assert kinds.count("Authelia_CanAccess") == 1          # deny + AND skipped
-    assert kinds.count("Authelia_ProtectedBy") == 3
+    assert kinds.count("Authelia_ProtectedBy") == 2  # shadowed rule dropped
     assert any(n["id"] == "authelia:t:user:alice" for n in p["graph"]["nodes"])
-    assert len(warns) == 1
+    assert not warns  # the AND rule is shadowed, so nothing is skipped
 
 
 def test_validator_rejects_dangling_edge():

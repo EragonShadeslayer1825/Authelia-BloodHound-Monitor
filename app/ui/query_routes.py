@@ -10,7 +10,7 @@ from app.findings.store import Query, QueryRun, result_rows
 
 EMPTY = {"id": "", "name": "", "description": "", "cypher": "", "severity": "medium",
          "remediation": "", "owner": "", "tags": [], "result_limit": 500,
-         "enabled": True, "alerting": True}
+         "enabled": True, "alerting": True, "interval_minutes": 0, "dedup": "row"}
 
 
 def add_query_routes(app: FastAPI, engine, page, login_needed, check_csrf,
@@ -87,7 +87,9 @@ def add_query_routes(app: FastAPI, engine, page, login_needed, check_csrf,
                     severity: str = Form(""), cypher: str = Form(""),
                     remediation: str = Form(""), tags: str = Form(""),
                     owner: str = Form(""), result_limit: str = Form(""),
-                    enabled: str = Form(""), alerting: str = Form("")) -> dict:
+                    enabled: str = Form(""), alerting: str = Form(""),
+                    interval_minutes: str = Form(""),
+                    dedup: str = Form("")) -> dict:
         return dict(locals())
 
     @app.post("/queries/save")
