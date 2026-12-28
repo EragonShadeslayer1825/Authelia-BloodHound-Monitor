@@ -34,7 +34,7 @@ python -m app.export_normalized `
 | Application | `domain`, `is_wildcard` | literal `domain` values of rules |
 | AccessRule | `index`, `domains`, `domain_regex`, `resources`, `networks`, `methods`, `subjects`, `query`, `policy` | `access_control.rules[]` |
 | Policy | `name` (`rule_N`), `level` | derived from each rule's `policy` |
-| OIDCClient | `client_id`, `redirect_uris`, `scopes` | `identity_providers.oidc.clients[]` |
+| OIDCClient | `client_id`, `redirect_uris`, `scopes`, `authorization_policy`, `default_policy`, `rules` | `identity_providers.oidc` |
 
 Rule semantics preserved: rule order (`index`); `subjects` = outer list OR, inner list AND;
 `query` = outer OR, inner AND (operators: equal, not equal, present, absent, pattern, not pattern).
@@ -53,13 +53,13 @@ JSON keys are sorted. Two runs on identical input differ only in `metadata.colle
 ## Known limitations
 
 - Wildcard domains (`*.x`) are kept as one Application with `is_wildcard=true`; they are a
-  pattern, not a verified host. `domain_regex` patterns are NOT turned into Applications.
-- No effective-access evaluation: rule precedence, regex matching and default policy are
-  not applied. A rule is not proof a user can reach an app.
+  pattern, not a verified host. `domain_regex` is matched only against domains named elsewhere in the rules.
+- The collector does not evaluate access; the mapper applies rule precedence, regex matching and
+  the default policy. Conditional rules are marked, not evaluated.
 - `two_factor` is a policy requirement; user MFA enrollment is NOT known.
 - `rule_N` Policy entities are a placeholder; Phase 3 decides whether policy is a node or a property.
-- OIDC: only `client_id`, `redirect_uris`, `scopes` collected; other fields unsupported.
-- Auth backend details and MFA methods are not modelled (not observable from files).
+- OIDC: `client_id`, `redirect_uris`, `scopes` and authorization policies are collected.
+- Only backend types and the second factors enabled in configuration are modelled.
 - Group nesting is not modelled (groups are flat in the file backend).
 - Newer subject forms (e.g. OIDC-client subjects) are stored as strings, not interpreted.
 - Authelia 4.39 source was not read directly; rule keys were checked against v4.38 schema

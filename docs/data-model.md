@@ -9,7 +9,7 @@ Code: `app/models/canonical.py`.
 | Application | domain, is_wildcard |
 | Policy | name, level (bypass, one_factor, two_factor, deny) |
 | AccessRule | index, domains, policy, subjects (outer OR, inner AND), domain_regex, resources, networks, methods, query |
-| OIDCClient | client_id, redirect_uris, scopes |
+| OIDCClient | client_id, redirect_uris, scopes, authorization_policy, default_policy, rules |
 
 The root object (`AutheliaData`) holds the instance ID, default policy, schema
 version, collection metadata, `auth_backends` (file, ldap) and `mfa_methods`

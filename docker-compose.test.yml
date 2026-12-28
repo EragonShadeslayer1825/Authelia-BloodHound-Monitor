@@ -1,0 +1,31 @@
+# Separate project name, so the real database is never touched
+name: monitor-test
+
+services:
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: monitor
+      POSTGRES_DB: monitor
+      POSTGRES_PASSWORD: test-only-password
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U monitor"]
+      interval: 5s
+      retries: 10
+
+  test:
+    image: python:3.12-slim
+    depends_on:
+      db:
+        condition: service_healthy
+    volumes:
+      - .:/src:ro
+    command:
+      - sh
+      - -c
+      - >-
+        cp -r /src /tmp/project && cd /tmp/project && rm -f .env &&
+        pip install -q -r requirements-dev.txt &&
+        DB_HOST=db DB_PASSWORD=test-only-password python -m app.cli migrate &&
+        DB_HOST=db DB_PASSWORD=test-only-password python -m app.cli import-queries queries/default.yml &&
+        python -m pytest -q -p no:cacheprovider

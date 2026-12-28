@@ -115,7 +115,7 @@ def send_pending(session: Session, webhook: str | None, bloodhound_url: str,
     order = ["critical", "high", "medium", "low"]
     pending = sorted(pending, key=lambda x: (order.index(x[1].severity)
                                              if x[1].severity in order else 4, x[1].id))
-    cap = max(int(os.environ.get("SLACK_MAX_ALERTS") or 20), 1)
+    cap = max(int(os.environ.get("SLACK_MAX_ALERTS") or 1000), 1)
     rest = pending[cap - 1:] if len(pending) > cap else []
     sent = 0
     for alert, finding in pending[:len(pending) - len(rest)]:

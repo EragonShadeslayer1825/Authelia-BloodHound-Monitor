@@ -33,5 +33,5 @@ default policy is mapped.
 
 ## Limitations
 - Networks, methods, resources and query conditions mark access as conditional; they are not evaluated.
-- AND subjects do not create access edges (warned); regex domains are not mapped as applications.
+- AND subjects grant access to users who satisfy every part; `domain_regex` applies only to domains named in other rules.
 - `bypass` allows anonymous visitors, which "All users" does not show.

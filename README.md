@@ -123,6 +123,13 @@ Logs: `docker compose logs app ui`. Health: `/healthz`, `/readyz`.
 python -m pip install -r requirements-dev.txt
 python -m pytest -q
 ```
+Or run them in Docker against a throwaway PostgreSQL:
+```bash
+docker compose -f docker-compose.test.yml run --rm test
+docker compose -f docker-compose.test.yml down
+```
+Alerts above `SLACK_MAX_ALERTS` (default 1000) in one run are sent as a short digest.
+
 `RUN_LIVE=1` also uploads test data to your BloodHound (use a lab instance) and
 runs the default queries. `scripts/collect-evidence.ps1` saves the output.
 
